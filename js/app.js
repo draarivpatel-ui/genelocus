@@ -1,0 +1,1169 @@
+/**
+ * GeneLocus Application Shell
+ * UI controller for the GeneLocus workbench.
+ * Zero external dependencies. All processing is local.
+ */
+
+import {
+  parseFASTA, normalizeDNA, reverseComplement, gcContent, gcPercent,
+  gcSlidingWindow, meltingTemperature, translate, translateSixFrames,
+  findORFs, proteinMolecularWeight, codonUsage, relativeSynonymousCodonUsage,
+  sequenceSummary, CODON_TABLE, AMINO_ACID_NAMES,
+} from '../src/engine/sequence.js';
+
+import {
+  ENZYMES, ENZYME_NAMES, findCutSites, digest, virtualGel,
+  virtualGelMultiLane, restrictionMap,
+} from '../src/engine/restriction.js';
+
+import {
+  classifySNV, compareSequences, granthamDistance, granthamCategory,
+} from '../src/engine/variants.js';
+
+import {
+  punnettSquare, hardyWeinberg, hardyWeinbergAnalysis,
+  estimateAlleleFrequencies, chiSquareTest, getGametes,
+} from '../src/engine/genetics.js';
+
+import { PRESETS, PRESET_LIST, getPreset } from '../src/engine/presets.js';
+
+import {
+  exportFASTA, exportORFCSV, exportDigestCSV, exportVariantsCSV,
+  exportHWECSV, exportCodonUsageCSV, exportJSON, generateLabReport,
+  downloadFile,
+} from '../src/engine/export.js';
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+
+const state = {
+  currentSequence: '',
+  currentORFs: [],
+  currentDigest: null,
+  currentVariantComparison: null,
+  currentHWE: null,
+  theme: 'dark',
+  guidedDemoIndex: 0,
+};
+
+// ---------------------------------------------------------------------------
+// DOM Helpers
+// ---------------------------------------------------------------------------
+
+const $ = (id) => document.getElementById(id);
+
+function el(tag, className, text) {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// ---------------------------------------------------------------------------
+// Theme Toggle
+// ---------------------------------------------------------------------------
+
+function initTheme() {
+  const saved = localStorage.getItem('genelocus-theme');
+  if (saved) {
+    state.theme = saved;
+    document.documentElement.setAttribute('data-theme', saved);
+  }
+  $('theme-toggle').addEventListener('click', () => {
+    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', state.theme);
+    localStorage.setItem('genelocus-theme', state.theme);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Tab Navigation
+// ---------------------------------------------------------------------------
+
+function initTabs() {
+  const buttons = document.querySelectorAll('.tab-btn');
+  buttons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tabId = btn.dataset.tab;
+      buttons.forEach((b) => {
+        b.classList.toggle('active', b === btn);
+        b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
+      });
+      document.querySelectorAll('.tab-panel').forEach((panel) => {
+        panel.classList.toggle('active', panel.id === `tab-${tabId}`);
+      });
+    });
+  });
+}
+
+function switchToTab(tabId) {
+  const btn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
+  if (btn) btn.click();
+}
+
+// ---------------------------------------------------------------------------
+// Sequence & ORFs Tab
+// ---------------------------------------------------------------------------
+
+function initSequenceTab() {
+  // Populate preset select
+  const select = $('seq-preset-select');
+  for (const preset of PRESET_LIST) {
+    const opt = el('option', '', preset.name);
+    opt.value = preset.id;
+    select.appendChild(opt);
+  }
+  select.addEventListener('change', () => {
+    if (select.value) {
+      const preset = getPreset(select.value);
+      if (preset) {
+        $('seq-input').value = preset.sequence;
+        select.value = '';
+      }
+    }
+  });
+
+  $('seq-analyze-btn').addEventListener('click', analyzeSequence);
+  $('seq-clear-btn').addEventListener('click', () => {
+    $('seq-input').value = '';
+    $('seq-stats').innerHTML = '<p class="placeholder">Enter a sequence and click Analyze.</p>';
+    $('gc-chart').innerHTML = '';
+    $('six-frame-output').innerHTML = '';
+    $('orf-output').innerHTML = '<p class="placeholder">Click "Find ORFs" to search all 6 reading frames.</p>';
+    $('codon-usage-output').innerHTML = '<p class="placeholder">Analyze a sequence to see codon usage frequencies.</p>';
+    $('orf-export-row').style.display = 'none';
+  });
+  $('find-orfs-btn').addEventListener('click', findOrfsAndRender);
+  $('export-fasta').addEventListener('click', () => {
+    if (state.currentSequence) {
+      downloadFile(exportFASTA('genelocus-sequence', state.currentSequence), 'sequence.fasta', 'text/plain');
+    }
+  });
+  $('export-orF-csv').addEventListener('click', () => {
+    if (state.currentORFs.length > 0) {
+      downloadFile(exportORFCSV(state.currentORFs), 'orfs.csv', 'text/csv');
+    }
+  });
+}
+
+function getSequenceFromInput() {
+  const raw = $('seq-input').value.trim();
+  if (!raw) return '';
+  // Check if FASTA
+  if (raw.startsWith('>')) {
+    const records = parseFASTA(raw);
+    if (records.length > 0) return normalizeDNA(records[0].sequence);
+  }
+  return normalizeDNA(raw);
+}
+
+function analyzeSequence() {
+  const seq = getSequenceFromInput();
+  if (!seq) {
+    alert('Please enter a DNA sequence.');
+    return;
+  }
+  state.currentSequence = seq;
+
+  // Stats
+  const summary = sequenceSummary(seq);
+  renderStats(summary);
+
+  // GC chart
+  renderGCChart(seq);
+
+  // Six-frame translation
+  renderSixFrames(seq);
+
+  // Codon usage
+  renderCodonUsage(seq);
+}
+
+function renderStats(summary) {
+  const container = $('seq-stats');
+  container.innerHTML = '';
+  const items = [
+    { label: 'Length', value: summary.length + ' bp' },
+    { label: 'GC Content', value: summary.gcPercent + '%' },
+    { label: 'AT Content', value: summary.atPercent + '%' },
+    { label: 'Tm', value: summary.tm + ' C' },
+    { label: 'A', value: summary.counts.A },
+    { label: 'T', value: summary.counts.T },
+    { label: 'G', value: summary.counts.G },
+    { label: 'C', value: summary.counts.C },
+  ];
+  for (const item of items) {
+    const div = el('div', 'stat-item');
+    div.appendChild(el('div', 'stat-value', String(item.value)));
+    div.appendChild(el('div', 'stat-label', item.label));
+    container.appendChild(div);
+  }
+}
+
+function renderGCChart(seq) {
+  const svg = $('gc-chart');
+  svg.innerHTML = '';
+  const profile = gcSlidingWindow(seq, 50, 10);
+  if (profile.length === 0) return;
+
+  const W = 800, H = 200;
+  const padL = 40, padR = 20, padT = 20, padB = 30;
+  const chartW = W - padL - padR;
+  const chartH = H - padT - padB;
+
+  const ns = 'http://www.w3.org/2000/svg';
+
+  // Axes
+  const xAxis = document.createElementNS(ns, 'line');
+  xAxis.setAttribute('x1', padL); xAxis.setAttribute('y1', H - padB);
+  xAxis.setAttribute('x2', W - padR); xAxis.setAttribute('y2', H - padB);
+  xAxis.setAttribute('stroke', 'currentColor'); xAxis.setAttribute('stroke-width', '1');
+  xAxis.setAttribute('opacity', '0.3');
+  svg.appendChild(xAxis);
+
+  const yAxis = document.createElementNS(ns, 'line');
+  yAxis.setAttribute('x1', padL); yAxis.setAttribute('y1', padT);
+  yAxis.setAttribute('x2', padL); yAxis.setAttribute('y2', H - padB);
+  yAxis.setAttribute('stroke', 'currentColor'); yAxis.setAttribute('stroke-width', '1');
+  yAxis.setAttribute('opacity', '0.3');
+  svg.appendChild(yAxis);
+
+  // Y labels (0%, 50%, 100%)
+  for (const pct of [0, 50, 100]) {
+    const y = padT + chartH * (1 - pct / 100);
+    const label = document.createElementNS(ns, 'text');
+    label.setAttribute('x', padL - 6);
+    label.setAttribute('y', y + 4);
+    label.setAttribute('text-anchor', 'end');
+    label.setAttribute('font-size', '10');
+    label.setAttribute('fill', 'currentColor');
+    label.setAttribute('opacity', '0.5');
+    label.textContent = pct + '%';
+    svg.appendChild(label);
+
+    const grid = document.createElementNS(ns, 'line');
+    grid.setAttribute('x1', padL); grid.setAttribute('y1', y);
+    grid.setAttribute('x2', W - padR); grid.setAttribute('y2', y);
+    grid.setAttribute('stroke', 'currentColor'); grid.setAttribute('stroke-width', '0.5');
+    grid.setAttribute('opacity', '0.1');
+    svg.appendChild(grid);
+  }
+
+  // 50% reference line
+  const refLine = document.createElementNS(ns, 'line');
+  const refY = padT + chartH * 0.5;
+  refLine.setAttribute('x1', padL); refLine.setAttribute('y1', refY);
+  refLine.setAttribute('x2', W - padR); refLine.setAttribute('y2', refY);
+  refLine.setAttribute('stroke', '#d29922'); refLine.setAttribute('stroke-width', '1');
+  refLine.setAttribute('stroke-dasharray', '4 4'); refLine.setAttribute('opacity', '0.5');
+  svg.appendChild(refLine);
+
+  // Data line
+  const maxPos = Math.max(...profile.map((p) => p.position), 1);
+  const points = profile.map((p) => {
+    const x = padL + (p.position / maxPos) * chartW;
+    const y = padT + chartH * (1 - p.gc / 100);
+    return `${x},${y}`;
+  }).join(' ');
+
+  const polyline = document.createElementNS(ns, 'polyline');
+  polyline.setAttribute('points', points);
+  polyline.setAttribute('fill', 'none');
+  polyline.setAttribute('stroke', '#2563eb');
+  polyline.setAttribute('stroke-width', '2');
+  polyline.setAttribute('stroke-linejoin', 'round');
+  svg.appendChild(polyline);
+
+  // Area fill
+  const areaPoints = `${padL},${H - padB} ` + points + ` ${W - padR},${H - padB}`;
+  const polygon = document.createElementNS(ns, 'polygon');
+  polygon.setAttribute('points', areaPoints);
+  polygon.setAttribute('fill', '#2563eb');
+  polygon.setAttribute('opacity', '0.08');
+  svg.appendChild(polygon);
+
+  // X label
+  const xLabel = document.createElementNS(ns, 'text');
+  xLabel.setAttribute('x', W / 2);
+  xLabel.setAttribute('y', H - 5);
+  xLabel.setAttribute('text-anchor', 'middle');
+  xLabel.setAttribute('font-size', '10');
+  xLabel.setAttribute('fill', 'currentColor');
+  xLabel.setAttribute('opacity', '0.5');
+  xLabel.textContent = 'Position (bp) - window size 50bp, step 10bp';
+  svg.appendChild(xLabel);
+}
+
+function renderSixFrames(seq) {
+  const container = $('six-frame-output');
+  container.innerHTML = '';
+  const frames = translateSixFrames(seq);
+
+  for (const frame of frames) {
+    const card = el('div', 'frame-card');
+    card.appendChild(el('div', 'frame-label', `Frame ${frame.frame} (${frame.direction})`));
+    const proteinDiv = el('div', 'frame-protein');
+    // Color-code start (M) and stop (*)
+    const html = escapeHtml(frame.protein)
+      .replace(/M/g, '<span class="start">M</span>')
+      .replace(/\*/g, '<span class="stop">*</span>');
+    proteinDiv.innerHTML = html || '(no translation)';
+    card.appendChild(proteinDiv);
+    container.appendChild(card);
+  }
+}
+
+function findOrfsAndRender() {
+  const seq = state.currentSequence || getSequenceFromInput();
+  if (!seq) {
+    alert('Please analyze a sequence first.');
+    return;
+  }
+  const minLen = parseInt($('min-orf-length').value, 10) || 30;
+  const orfs = findORFs(seq, minLen);
+  state.currentORFs = orfs;
+
+  const container = $('orf-output');
+  container.innerHTML = '';
+
+  if (orfs.length === 0) {
+    container.appendChild(el('p', 'placeholder', `No ORFs found with minimum length ${minLen} aa. Try lowering the threshold.`));
+    $('orf-export-row').style.display = 'none';
+    return;
+  }
+
+  // Sort by length descending
+  orfs.sort((a, b) => b.lengthAA - a.lengthAA);
+
+  const table = el('table');
+  const thead = el('thead');
+  const headerRow = el('tr');
+  for (const h of ['#', 'Strand', 'Frame', 'Start', 'End', 'Length (nt)', 'Length (aa)', 'MW (Da)', 'Protein (first 30 aa)']) {
+    headerRow.appendChild(el('th', '', h));
+  }
+  thead.appendChild(headerRow);
+  table.appendChild(thead);
+
+  const tbody = el('tbody');
+  orfs.forEach((orf, i) => {
+    const row = el('tr');
+    row.appendChild(el('td', '', String(i + 1)));
+    row.appendChild(el('td', '', orf.strand));
+    row.appendChild(el('td', '', String(orf.frame)));
+    row.appendChild(el('td', '', String(orf.start)));
+    row.appendChild(el('td', '', String(orf.end)));
+    row.appendChild(el('td', '', String(orf.lengthNT)));
+    row.appendChild(el('td', '', String(orf.lengthAA)));
+    row.appendChild(el('td', '', proteinMolecularWeight(orf.protein).toFixed(1)));
+    const proteinPreview = orf.protein.length > 30 ? orf.protein.slice(0, 30) + '...' : orf.protein;
+    row.appendChild(el('td', '', proteinPreview));
+    tbody.appendChild(row);
+  });
+  table.appendChild(tbody);
+  container.appendChild(table);
+
+  const summary = el('p', 'mt-2');
+  summary.innerHTML = `<strong>${orfs.length}</strong> ORF(s) found. Longest: <strong>${orfs[0].lengthAA} aa</strong> on strand <strong>${orfs[0].strand}</strong> frame <strong>${orfs[0].frame}</strong>.`;
+  container.appendChild(summary);
+
+  $('orf-export-row').style.display = 'flex';
+}
+
+function renderCodonUsage(seq) {
+  const container = $('codon-usage-output');
+  container.innerHTML = '';
+  const usage = codonUsage(seq);
+  const entries = Object.entries(usage);
+  if (entries.length === 0) {
+    container.appendChild(el('p', 'placeholder', 'No complete codons found.'));
+    return;
+  }
+
+  // Group by amino acid
+  const byAA = {};
+  for (const [codon, data] of entries) {
+    if (!byAA[data.aa]) byAA[data.aa] = [];
+    byAA[data.aa].push({ codon, ...data });
+  }
+
+  const table = el('table');
+  const thead = el('thead');
+  const headerRow = el('tr');
+  for (const h of ['Amino Acid', 'Codon', 'Count', 'Frequency', 'Bar']) {
+    headerRow.appendChild(el('th', '', h));
+  }
+  thead.appendChild(headerRow);
+  table.appendChild(thead);
+
+  const tbody = el('tbody');
+  // Sort by amino acid name
+  const sortedAAs = Object.keys(byAA).sort((a, b) => {
+    const nameA = AMINO_ACID_NAMES[a] || a;
+    const nameB = AMINO_ACID_NAMES[b] || b;
+    return nameA.localeCompare(nameB);
+  });
+
+  for (const aa of sortedAAs) {
+    const codons = byAA[aa].sort((a, b) => b.count - a.count);
+    const maxCount = Math.max(...codons.map((c) => c.count));
+    codons.forEach((c, idx) => {
+      const row = el('tr');
+      if (idx === 0) {
+        const aaCell = el('td', '', `${AMINO_ACID_NAMES[aa] || aa} (${aa})`);
+        aaCell.rowSpan = codons.length;
+        row.appendChild(aaCell);
+      }
+      row.appendChild(el('td', 'mono', c.codon));
+      row.appendChild(el('td', '', String(c.count)));
+      row.appendChild(el('td', '', (c.frequency * 100).toFixed(1) + '%'));
+      const barCell = el('td');
+      const bar = el('div');
+      bar.style.cssText = `height:8px;background:var(--accent);border-radius:4px;width:${(c.count / maxCount) * 100}%`;
+      barCell.appendChild(bar);
+      row.appendChild(barCell);
+      tbody.appendChild(row);
+    });
+  }
+  table.appendChild(tbody);
+  container.appendChild(table);
+}
+
+// ---------------------------------------------------------------------------
+// Restriction Digest Tab
+// ---------------------------------------------------------------------------
+
+function initRestrictionTab() {
+  // Populate enzyme checkboxes
+  const container = $('enzyme-checkboxes');
+  for (const name of ENZYME_NAMES) {
+    const enzyme = ENZYMES[name];
+    const label = el('label');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.value = name;
+    cb.id = `enzyme-${name}`;
+    label.appendChild(cb);
+    label.appendChild(document.createTextNode(name));
+    label.title = `${enzyme.recognition} (${enzyme.overhang} overhang)`;
+    container.appendChild(label);
+  }
+
+  $('digest-btn').addEventListener('click', runDigest);
+  $('restriction-clear-btn').addEventListener('click', () => {
+    $('restriction-input').value = '';
+    document.querySelectorAll('#enzyme-checkboxes input').forEach((cb) => { cb.checked = false; });
+    $('restriction-map').innerHTML = '';
+    $('digest-summary').innerHTML = '<p class="placeholder">Select enzymes and click Digest.</p>';
+    $('gel-svg').innerHTML = '';
+    $('fragment-table-container').innerHTML = '';
+  });
+}
+
+function runDigest() {
+  const raw = $('restriction-input').value.trim();
+  if (!raw) {
+    alert('Please enter a DNA sequence.');
+    return;
+  }
+
+  let seq;
+  if (raw.startsWith('>')) {
+    const records = parseFASTA(raw);
+    seq = records.length > 0 ? normalizeDNA(records[0].sequence) : '';
+  } else {
+    seq = normalizeDNA(raw);
+  }
+  if (!seq) { alert('Invalid sequence.'); return; }
+
+  const selected = Array.from(document.querySelectorAll('#enzyme-checkboxes input:checked')).map((cb) => cb.value);
+  if (selected.length === 0) {
+    alert('Please select at least one restriction enzyme.');
+    return;
+  }
+
+  const circular = document.querySelector('input[name="topology"]:checked').value === 'circular';
+
+  const result = digest(seq, selected, circular);
+  state.currentDigest = result;
+
+  renderRestrictionMap(seq, selected, circular);
+  renderDigestSummary(result);
+  renderVirtualGel(result);
+  renderFragmentTable(result);
+}
+
+function renderRestrictionMap(seq, enzymes, circular) {
+  const svg = $('restriction-map');
+  svg.innerHTML = '';
+  const map = restrictionMap(seq, enzymes, circular, 1000);
+  const ns = 'http://www.w3.org/2000/svg';
+  const W = 1000, H = 120;
+  const midY = H / 2;
+
+  // Backbone
+  if (circular) {
+    const circle = document.createElementNS(ns, 'circle');
+    circle.setAttribute('cx', W / 2);
+    circle.setAttribute('cy', midY);
+    circle.setAttribute('r', '45');
+    circle.setAttribute('fill', 'none');
+    circle.setAttribute('stroke', 'currentColor');
+    circle.setAttribute('stroke-width', '2');
+    circle.setAttribute('opacity', '0.4');
+    svg.appendChild(circle);
+
+    // Cut sites on circle
+    for (const site of map.sites) {
+      const angle = (site.mapPosition / 1000) * 2 * Math.PI - Math.PI / 2;
+      const x = W / 2 + 45 * Math.cos(angle);
+      const y = midY + 45 * Math.sin(angle);
+      const line = document.createElementNS(ns, 'line');
+      line.setAttribute('x1', x); line.setAttribute('y1', y);
+      line.setAttribute('x2', W / 2 + 55 * Math.cos(angle));
+      line.setAttribute('y2', midY + 55 * Math.sin(angle));
+      line.setAttribute('stroke', '#f85149');
+      line.setAttribute('stroke-width', '2');
+      svg.appendChild(line);
+
+      const text = document.createElementNS(ns, 'text');
+      text.setAttribute('x', W / 2 + 68 * Math.cos(angle));
+      text.setAttribute('y', midY + 68 * Math.sin(angle) + 3);
+      text.setAttribute('text-anchor', 'middle');
+      text.setAttribute('font-size', '9');
+      text.setAttribute('fill', '#f85149');
+      text.textContent = site.enzyme;
+      svg.appendChild(text);
+    }
+  } else {
+    const line = document.createElementNS(ns, 'line');
+    line.setAttribute('x1', '20'); line.setAttribute('y1', midY);
+    line.setAttribute('x2', W - 20); line.setAttribute('y2', midY);
+    line.setAttribute('stroke', 'currentColor');
+    line.setAttribute('stroke-width', '3');
+    line.setAttribute('opacity', '0.4');
+    svg.appendChild(line);
+
+    // End caps
+    for (const x of [20, W - 20]) {
+      const cap = document.createElementNS(ns, 'line');
+      cap.setAttribute('x1', x); cap.setAttribute('y1', midY - 8);
+      cap.setAttribute('x2', x); cap.setAttribute('y2', midY + 8);
+      cap.setAttribute('stroke', 'currentColor');
+      cap.setAttribute('stroke-width', '2');
+      cap.setAttribute('opacity', '0.4');
+      svg.appendChild(cap);
+    }
+
+    // Cut sites
+    const colors = ['#f85149', '#d29922', '#3fb950', '#bc8cff', '#39c5cf', '#ff7b72'];
+    const enzymeColor = {};
+    enzymes.forEach((e, i) => { enzymeColor[e] = colors[i % colors.length]; });
+
+    // Stagger labels to avoid overlap
+    const labelY = [midY - 30, midY + 40, midY - 50, midY + 55];
+    const siteCounts = {};
+
+    for (const site of map.sites) {
+      const x = 20 + (site.mapPosition / 1000) * (W - 40);
+      const color = enzymeColor[site.enzyme] || '#f85149';
+
+      const tick = document.createElementNS(ns, 'line');
+      tick.setAttribute('x1', x); tick.setAttribute('y1', midY - 10);
+      tick.setAttribute('x2', x); tick.setAttribute('y2', midY + 10);
+      tick.setAttribute('stroke', color);
+      tick.setAttribute('stroke-width', '2');
+      svg.appendChild(tick);
+
+      // Stagger labels
+      const idx = siteCounts[site.enzyme] || 0;
+      siteCounts[site.enzyme] = idx + 1;
+      const ly = labelY[idx % labelY.length];
+
+      const text = document.createElementNS(ns, 'text');
+      text.setAttribute('x', x);
+      text.setAttribute('y', ly);
+      text.setAttribute('text-anchor', 'middle');
+      text.setAttribute('font-size', '9');
+      text.setAttribute('fill', color);
+      text.textContent = site.enzyme;
+      svg.appendChild(text);
+    }
+  }
+}
+
+function renderDigestSummary(result) {
+  const container = $('digest-summary');
+  container.innerHTML = '';
+
+  const box = el('div', 'summary-box');
+  box.innerHTML = `
+    <p><strong>Enzymes:</strong> ${escapeHtml(result.enzymes.join(', '))}</p>
+    <p><strong>Topology:</strong> ${result.circular ? 'Circular (plasmid)' : 'Linear'}</p>
+    <p><strong>Sequence length:</strong> ${result.length} bp</p>
+    <p><strong>Cut sites found:</strong> ${result.cutSites.length}</p>
+    <p><strong>Fragment count:</strong> ${result.fragmentCount}</p>
+    <p><strong>Fragment sizes (bp):</strong> ${result.fragments.join(', ')}</p>
+    <p><strong>Sum of fragments:</strong> ${result.totalBP} bp ${result.totalBP === result.length ? '<span class="text-success">(matches sequence length)</span>' : '<span class="text-danger">(MISMATCH!)</span>'}</p>
+  `;
+  container.appendChild(box);
+
+  if (result.cutSites.length > 0) {
+    const table = el('table', 'mt-2');
+    table.innerHTML = '<thead><tr><th>Enzyme</th><th>Recognition</th><th>Site Position</th><th>Cut Position</th><th>Overhang</th></tr></thead>';
+    const tbody = el('tbody');
+    for (const site of result.cutSites) {
+      const enzyme = ENZYMES[site.enzyme];
+      const row = el('tr');
+      row.innerHTML = `<td>${escapeHtml(site.enzyme)}</td><td class="mono">${enzyme.recognition}</td><td>${site.position}</td><td>${site.cutPosition}</td><td>${enzyme.overhang === 'blunt' ? 'Blunt' : enzyme.overhang + ' (' + enzyme.overhangSeq + ')'}</td>`;
+      tbody.appendChild(row);
+    }
+    table.appendChild(tbody);
+    container.appendChild(table);
+  }
+}
+
+function renderVirtualGel(result) {
+  const svg = $('gel-svg');
+  svg.innerHTML = '';
+  const ns = 'http://www.w3.org/2000/svg';
+  const W = 600, H = 400;
+
+  // Gel background
+  const bg = document.createElementNS(ns, 'rect');
+  bg.setAttribute('x', '0'); bg.setAttribute('y', '0');
+  bg.setAttribute('width', W); bg.setAttribute('height', H);
+  bg.setAttribute('fill', '#0a0e14');
+  svg.appendChild(bg);
+
+  // Wells at top
+  const laneCount = 2; // ladder + sample
+  const laneWidth = W / (laneCount + 1);
+
+  // Ladder lane
+  const ladderSizes = [500, 1000, 1500, 2000, 3000, 4000, 5000, 6000, 8000, 10000];
+  const ladderBands = virtualGel(ladderSizes, { minBP: 100, maxBP: 10000, gelLength: 340 });
+  const sampleBands = virtualGel(result.fragments, { minBP: 100, maxBP: 10000, gelLength: 340 });
+
+  const lanes = [
+    { name: 'Ladder', bands: ladderBands, x: laneWidth },
+    { name: 'Sample', bands: sampleBands, x: laneWidth * 2 },
+  ];
+
+  for (const lane of lanes) {
+    // Well
+    const well = document.createElementNS(ns, 'rect');
+    well.setAttribute('x', lane.x - 30);
+    well.setAttribute('y', '10');
+    well.setAttribute('width', '60');
+    well.setAttribute('height', '12');
+    well.setAttribute('fill', '#1c2128');
+    well.setAttribute('stroke', '#30363d');
+    well.setAttribute('rx', '2');
+    svg.appendChild(well);
+
+    // Lane label
+    const label = document.createElementNS(ns, 'text');
+    label.setAttribute('x', lane.x);
+    label.setAttribute('y', '38');
+    label.setAttribute('text-anchor', 'middle');
+    label.setAttribute('font-size', '11');
+    label.setAttribute('fill', '#8b949e');
+    label.textContent = lane.name;
+    svg.appendChild(label);
+
+    // Bands
+    for (const band of lane.bands) {
+      const y = 50 + band.migration;
+      const intensity = Math.max(0.3, Math.min(1, band.intensity));
+      const rect = document.createElementNS(ns, 'rect');
+      rect.setAttribute('x', lane.x - 25);
+      rect.setAttribute('y', y);
+      rect.setAttribute('width', '50');
+      rect.setAttribute('height', '5');
+      rect.setAttribute('fill', '#39c5cf');
+      rect.setAttribute('opacity', String(intensity));
+      rect.setAttribute('rx', '2');
+      svg.appendChild(rect);
+
+      // Size label
+      const sizeLabel = document.createElementNS(ns, 'text');
+      sizeLabel.setAttribute('x', lane.x + 32);
+      sizeLabel.setAttribute('y', y + 5);
+      sizeLabel.setAttribute('font-size', '9');
+      sizeLabel.setAttribute('fill', '#6e7681');
+      sizeLabel.textContent = band.size + 'bp';
+      svg.appendChild(sizeLabel);
+    }
+  }
+
+  // Gel border
+  const border = document.createElementNS(ns, 'rect');
+  border.setAttribute('x', '2'); border.setAttribute('y', '2');
+  border.setAttribute('width', W - 4); border.setAttribute('height', H - 4);
+  border.setAttribute('fill', 'none');
+  border.setAttribute('stroke', '#30363d');
+  border.setAttribute('stroke-width', '1');
+  svg.appendChild(border);
+}
+
+function renderFragmentTable(result) {
+  const container = $('fragment-table-container');
+  container.innerHTML = '';
+  if (result.fragments.length === 0) return;
+
+  const table = el('table');
+  table.innerHTML = '<thead><tr><th>Fragment</th><th>Size (bp)</th><th>Size (kb)</th><th>Relative Migration</th></tr></thead>';
+  const tbody = el('tbody');
+  const bands = virtualGel(result.fragments, { minBP: 100, maxBP: 10000, gelLength: 100 });
+  const bandMap = {};
+  for (const b of bands) bandMap[b.size] = b.migration;
+
+  result.fragments.forEach((size, i) => {
+    const row = el('tr');
+    row.innerHTML = `<td>${i + 1}</td><td>${size}</td><td>${(size / 1000).toFixed(2)}</td><td>${(bandMap[size] || 0).toFixed(1)}%</td>`;
+    tbody.appendChild(row);
+  });
+  table.appendChild(tbody);
+  container.appendChild(table);
+
+  // Export button
+  const btnRow = el('div', 'btn-row');
+  const exportBtn = el('button', 'btn', 'Export Digest (CSV)');
+  exportBtn.addEventListener('click', () => {
+    downloadFile(exportDigestCSV(result), 'digest.csv', 'text/csv');
+  });
+  btnRow.appendChild(exportBtn);
+  container.appendChild(btnRow);
+}
+
+// ---------------------------------------------------------------------------
+// Variant Effect Lab Tab
+// ---------------------------------------------------------------------------
+
+function initVariantsTab() {
+  const select = $('variant-preset-select');
+  const variantPresets = [
+    { id: 'hbb_sickle', name: 'Sickle-Cell (Glu6Val)' },
+    { id: 'brca1_frameshift', name: 'BRCA1 Frameshift' },
+  ];
+  for (const p of variantPresets) {
+    const opt = el('option', '', p.name);
+    opt.value = p.id;
+    select.appendChild(opt);
+  }
+  select.addEventListener('change', () => {
+    if (select.value) {
+      const preset = getPreset(select.value);
+      if (preset) {
+        if (preset.reference) {
+          $('variant-ref-input').value = preset.reference;
+          $('variant-alt-input').value = preset.sequence;
+        } else {
+          $('variant-ref-input').value = preset.sequence;
+          $('variant-alt-input').value = '';
+        }
+        select.value = '';
+      }
+    }
+  });
+
+  $('variant-compare-btn').addEventListener('click', runVariantComparison);
+  $('variant-clear-btn').addEventListener('click', () => {
+    $('variant-ref-input').value = '';
+    $('variant-alt-input').value = '';
+    $('variant-results').innerHTML = '';
+  });
+}
+
+function runVariantComparison() {
+  const refRaw = $('variant-ref-input').value.trim();
+  const altRaw = $('variant-alt-input').value.trim();
+
+  if (!refRaw || !altRaw) {
+    alert('Please enter both reference and mutant sequences.');
+    return;
+  }
+
+  let refSeq, altSeq;
+  if (refRaw.startsWith('>')) {
+    const r = parseFASTA(refRaw);
+    refSeq = r.length > 0 ? normalizeDNA(r[0].sequence) : '';
+  } else {
+    refSeq = normalizeDNA(refRaw);
+  }
+  if (altRaw.startsWith('>')) {
+    const r = parseFASTA(altRaw);
+    altSeq = r.length > 0 ? normalizeDNA(r[0].sequence) : '';
+  } else {
+    altSeq = normalizeDNA(altRaw);
+  }
+
+  const comparison = compareSequences(refSeq, altSeq);
+  state.currentVariantComparison = comparison;
+
+  renderVariantResults(comparison);
+}
+
+function renderVariantResults(comparison) {
+  const container = $('variant-results');
+  container.innerHTML = '';
+
+  // Summary card
+  const summaryCard = el('div', 'card');
+  summaryCard.innerHTML = `<h2>Comparison Summary</h2><p>${escapeHtml(comparison.summary)}</p>`;
+  if (comparison.hasVariant) {
+    const proteinDiv = el('div', 'mt-2');
+    proteinDiv.innerHTML = `
+      <p><strong>Reference protein (first 50 aa):</strong></p>
+      <div class="mono" style="font-size:0.8rem;word-break:break-all;background:var(--bg-tertiary);padding:8px;border-radius:4px">${escapeHtml(comparison.refProtein.slice(0, 50))}${comparison.refProtein.length > 50 ? '...' : ''}</div>
+      <p class="mt-2"><strong>Mutant protein (first 50 aa):</strong></p>
+      <div class="mono" style="font-size:0.8rem;word-break:break-all;background:var(--bg-tertiary);padding:8px;border-radius:4px">${escapeHtml(comparison.altProtein.slice(0, 50))}${comparison.altProtein.length > 50 ? '...' : ''}</div>
+    `;
+    summaryCard.appendChild(proteinDiv);
+  }
+  container.appendChild(summaryCard);
+
+  // Variant cards
+  for (const variant of comparison.variants) {
+    const card = el('div', `card variant-card ${variant.type}`);
+    const badge = el('span', `variant-badge ${variant.type}`, variant.type.replace(/_/g, ' '));
+    card.appendChild(badge);
+
+    if (variant.refCodon && variant.altCodon) {
+      const diffDiv = el('div', 'codon-diff');
+      diffDiv.innerHTML = `
+        <span class="codon-box ref">${escapeHtml(variant.refCodon)}</span>
+        <span class="aa-change">${escapeHtml(variant.refName || variant.refAA || '')}</span>
+        <span class="codon-arrow">&#8594;</span>
+        <span class="codon-box alt">${escapeHtml(variant.altCodon)}</span>
+        <span class="aa-change">${escapeHtml(variant.altName || variant.altAA || '')}</span>
+      `;
+      card.appendChild(diffDiv);
+    }
+
+    if (variant.grantham !== null && variant.grantham !== undefined) {
+      const gDiv = el('p', 'mt-2');
+      gDiv.innerHTML = `<strong>Grantham distance:</strong> ${variant.grantham} (${escapeHtml(variant.granthamCategory || '')})`;
+      card.appendChild(gDiv);
+    }
+
+    if (variant.position !== undefined) {
+      const posDiv = el('p');
+      posDiv.innerHTML = `<strong>Position:</strong> ${variant.position} (codon ${Math.floor(variant.position / 3) + 1})`;
+      card.appendChild(posDiv);
+    }
+
+    const explDiv = el('div', 'variant-explanation');
+    explDiv.textContent = variant.explanation;
+    card.appendChild(explDiv);
+
+    container.appendChild(card);
+  }
+
+  // Export button
+  if (comparison.hasVariant) {
+    const btnRow = el('div', 'btn-row');
+    const exportBtn = el('button', 'btn', 'Export Variants (CSV)');
+    exportBtn.addEventListener('click', () => {
+      downloadFile(exportVariantsCSV(comparison), 'variants.csv', 'text/csv');
+    });
+    btnRow.appendChild(exportBtn);
+
+    const reportBtn = el('button', 'btn', 'Generate Lab Report');
+    reportBtn.addEventListener('click', () => {
+      const report = generateLabReport({
+        title: 'GeneLocus Variant Analysis Report',
+        variantResults: comparison,
+        sequenceAnalysis: state.currentSequence ? sequenceSummary(state.currentSequence) : null,
+      });
+      downloadFile(report, 'genelocus-report.html', 'text/html');
+    });
+    btnRow.appendChild(reportBtn);
+    container.appendChild(btnRow);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Inheritance & HWE Tab
+// ---------------------------------------------------------------------------
+
+function initGeneticsTab() {
+  $('punnett-btn').addEventListener('click', runPunnett);
+  $('hwe-btn').addEventListener('click', runHWE);
+}
+
+function runPunnett() {
+  const p1 = $('punnett-parent1').value.trim();
+  const p2 = $('punnett-parent2').value.trim();
+  const dominance = $('punnett-dominance').value;
+
+  if (!p1 || !p2) {
+    alert('Please enter both parent genotypes.');
+    return;
+  }
+
+  const options = {
+    dominance,
+    dominantAllele: 'A',
+    recessiveAllele: 'a',
+    dominantPhenotype: 'Dominant',
+    recessivePhenotype: 'Recessive',
+    intermediatePhenotype: 'Intermediate',
+  };
+
+  // For dihybrid, use different allele letters
+  if (p1.length > 2 || p2.length > 2) {
+    options.geneNames = [
+      { dominant: 'A', recessive: 'a', dominantPhenotype: 'Trait A', recessivePhenotype: 'trait a', intermediatePhenotype: 'Intermediate A' },
+      { dominant: 'B', recessive: 'b', dominantPhenotype: 'Trait B', recessivePhenotype: 'trait b', intermediatePhenotype: 'Intermediate B' },
+    ];
+  }
+
+  try {
+    const result = punnettSquare(p1, p2, options);
+    renderPunnett(result);
+  } catch (e) {
+    alert('Error generating Punnett square: ' + e.message);
+  }
+}
+
+function renderPunnett(result) {
+  const container = $('punnett-output');
+  container.innerHTML = '';
+
+  // Build table
+  const table = el('table', 'punnett-table');
+
+  // Header row
+  const thead = el('thead');
+  const headerRow = el('tr');
+  headerRow.appendChild(el('th', '', ''));
+  for (const g of result.gametes2) {
+    headerRow.appendChild(el('th', '', g));
+  }
+  thead.appendChild(headerRow);
+  table.appendChild(thead);
+
+  // Body
+  const tbody = el('tbody');
+  result.grid.forEach((row, i) => {
+    const tr = el('tr');
+    tr.appendChild(el('th', '', result.gametes1[i]));
+    for (const cell of row) {
+      const td = el('td');
+      td.innerHTML = `${escapeHtml(cell.genotype)}<span class="pheno">${escapeHtml(cell.phenotype)}</span>`;
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  container.appendChild(table);
+
+  // Phenotype ratios
+  const ratioDiv = el('div', 'mt-2');
+  ratioDiv.innerHTML = '<h3>Phenotype Ratios</h3>';
+
+  const colors = ['#2563eb', '#3fb950', '#d29922', '#bc8cff', '#f85149', '#39c5cf'];
+  const bar = el('div', 'ratio-bar');
+  const legend = el('div', 'ratio-legend');
+
+  result.phenotypeRatios.forEach((ratio, i) => {
+    const color = colors[i % colors.length];
+    const segment = el('div', 'ratio-segment');
+    segment.style.width = ratio.percentage + '%';
+    segment.style.background = color;
+    segment.textContent = ratio.percentage.toFixed(0) + '%';
+    segment.title = `${ratio.phenotype}: ${ratio.count}/${result.totalCells}`;
+    bar.appendChild(segment);
+
+    const item = el('div', 'legend-item');
+    item.innerHTML = `<span class="legend-color" style="background:${color}"></span> ${escapeHtml(ratio.phenotype)}: ${ratio.count}/${result.totalCells} (${ratio.percentage}%)`;
+    legend.appendChild(item);
+  });
+
+  ratioDiv.appendChild(bar);
+  ratioDiv.appendChild(legend);
+  container.appendChild(ratioDiv);
+
+  // Genotype ratios
+  const genoDiv = el('div', 'mt-2');
+  genoDiv.innerHTML = '<h3>Genotype Ratios</h3>';
+  const genoTable = el('table');
+  genoTable.innerHTML = '<thead><tr><th>Genotype</th><th>Count</th><th>Fraction</th><th>Percentage</th></tr></thead>';
+  const genoTbody = el('tbody');
+  for (const g of result.genotypeRatios) {
+    const row = el('tr');
+    row.innerHTML = `<td class="mono">${escapeHtml(g.genotype)}</td><td>${g.count}</td><td>${g.fraction.toFixed(4)}</td><td>${g.percentage}%</td>`;
+    genoTbody.appendChild(row);
+  }
+  genoTable.appendChild(genoTbody);
+  genoDiv.appendChild(genoTable);
+  container.appendChild(genoDiv);
+}
+
+function runHWE() {
+  const homoDom = parseInt($('hwe-homodom').value, 10) || 0;
+  const hetero = parseInt($('hwe-hetero').value, 10) || 0;
+  const homoRec = parseInt($('hwe-homorec').value, 10) || 0;
+
+  if (homoDom + hetero + homoRec === 0) {
+    alert('Please enter observed genotype counts.');
+    return;
+  }
+
+  const result = hardyWeinbergAnalysis(homoDom, hetero, homoRec);
+  state.currentHWE = result;
+  renderHWE(result);
+}
+
+function renderHWE(result) {
+  const container = $('hwe-output');
+  container.innerHTML = '';
+
+  const hwe = result.hwe;
+
+  // Formula display
+  const formula = el('div', 'hwe-formula');
+  formula.innerHTML = `p<sup>2</sup> + 2pq + q<sup>2</sup> = ${hwe.p2} + ${hwe.twoPQ} + ${hwe.q2} = <strong>${hwe.sum}</strong>`;
+  container.appendChild(formula);
+
+  // Stats grid
+  const grid = el('div', 'hwe-grid');
+  const items = [
+    { label: 'p (dominant allele)', value: result.estimatedP },
+    { label: 'q (recessive allele)', value: result.estimatedQ },
+    { label: 'p^2 (homo dom)', value: hwe.p2 },
+    { label: '2pq (heterozygous)', value: hwe.twoPQ },
+    { label: 'q^2 (homo rec)', value: hwe.q2 },
+    { label: 'Carrier frequency', value: hwe.carrierFrequency },
+  ];
+  for (const item of items) {
+    const div = el('div', 'stat-item');
+    div.appendChild(el('div', 'stat-value', String(item.value)));
+    div.appendChild(el('div', 'stat-label', item.label));
+    grid.appendChild(div);
+  }
+  container.appendChild(grid);
+
+  // Observed vs Expected table
+  const table = el('table', 'mt-2');
+  table.innerHTML = '<thead><tr><th>Genotype</th><th>Observed</th><th>Expected (HWE)</th><th>Chi-square Contribution</th></tr></thead>';
+  const tbody = el('tbody');
+  const genotypes = ['Homozygous Dominant', 'Heterozygous', 'Homozygous Recessive'];
+  const observed = [result.observed.homoDom, result.observed.hetero, result.observed.homoRec];
+  const expected = [result.expected.homoDom, result.expected.hetero, result.expected.homoRec];
+
+  for (let i = 0; i < 3; i++) {
+    const row = el('tr');
+    const contrib = result.chiSquare.contributions[i];
+    row.innerHTML = `<td>${genotypes[i]}</td><td>${observed[i]}</td><td>${expected[i].toFixed(2)}</td><td>${contrib.contribution.toFixed(4)}</td>`;
+    tbody.appendChild(row);
+  }
+  table.appendChild(tbody);
+  container.appendChild(table);
+
+  // Chi-square result
+  const chiDiv = el('div', `chi-result ${result.chiSquare.significant ? 'significant' : 'not-significant'}`);
+  chiDiv.innerHTML = `
+    <p><strong>Chi-square test for Hardy-Weinberg Equilibrium</strong></p>
+    <p>chi^2 = <strong>${result.chiSquare.chiSquare}</strong>, df = <strong>${result.chiSquare.degreesOfFreedom}</strong>, p-value = <strong>${result.chiSquare.pValue}</strong></p>
+    <p>${escapeHtml(result.chiSquare.conclusion)}</p>
+  `;
+  container.appendChild(chiDiv);
+
+  // Export button
+  const btnRow = el('div', 'btn-row');
+  const exportBtn = el('button', 'btn', 'Export HWE (CSV)');
+  exportBtn.addEventListener('click', () => {
+    downloadFile(exportHWECSV(result), 'hwe-analysis.csv', 'text/csv');
+  });
+  btnRow.appendChild(exportBtn);
+  container.appendChild(btnRow);
+}
+
+// ---------------------------------------------------------------------------
+// Guided Demo
+// ---------------------------------------------------------------------------
+
+function initGuidedDemo() {
+  $('guided-demo-btn').addEventListener('click', () => {
+    const demo = PRESET_LIST[state.guidedDemoIndex % PRESET_LIST.length];
+    state.guidedDemoIndex++;
+
+    const preset = getPreset(demo.id);
+    if (!preset) return;
+
+    switchToTab(demo.tab);
+
+    if (demo.tab === 'sequence' || demo.tab === 'restriction') {
+      $('seq-input').value = preset.sequence;
+      $('restriction-input').value = preset.sequence;
+      if (demo.tab === 'sequence') {
+        analyzeSequence();
+      } else {
+        // Auto-select enzymes for GFP plasmid
+        if (preset.enzymes) {
+          document.querySelectorAll('#enzyme-checkboxes input').forEach((cb) => {
+            cb.checked = preset.enzymes.includes(cb.value);
+          });
+        }
+        if (preset.circular) {
+          document.querySelector('input[name="topology"][value="circular"]').checked = true;
+        }
+        runDigest();
+      }
+    } else if (demo.tab === 'variants') {
+      if (preset.reference) {
+        $('variant-ref-input').value = preset.reference;
+        $('variant-alt-input').value = preset.sequence;
+      }
+      runVariantComparison();
+    } else if (demo.tab === 'genetics') {
+      if (preset.hweExample) {
+        $('hwe-homodom').value = preset.hweExample.observed.CC;
+        $('hwe-hetero').value = preset.hweExample.observed.CT;
+        $('hwe-homorec').value = preset.hweExample.observed.TT;
+        runHWE();
+      }
+    }
+
+    // Show a toast
+    showToast(`Loaded demo: ${demo.name}`);
+  });
+}
+
+function showToast(message) {
+  const toast = el('div', '', message);
+  toast.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--accent);color:#fff;padding:10px 20px;border-radius:8px;font-size:0.85rem;z-index:1000;box-shadow:0 4px 12px rgba(0,0,0,0.3)';
+  document.body.appendChild(toast);
+  setTimeout(() => { toast.remove(); }, 3000);
+}
+
+// ---------------------------------------------------------------------------
+// Initialize
+// ---------------------------------------------------------------------------
+
+function init() {
+  initTheme();
+  initTabs();
+  initSequenceTab();
+  initRestrictionTab();
+  initVariantsTab();
+  initGeneticsTab();
+  initGuidedDemo();
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', init);
+} else {
+  init();
+}

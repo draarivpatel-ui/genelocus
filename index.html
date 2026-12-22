@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="GeneLocus - Offline-first DNA Sequence, ORF, Restriction-Map & Genetic Variant Effect Workbench">
+  <title>GeneLocus - DNA Sequence Workbench</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-left">
+      <svg class="logo" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+        <path d="M8 4 C8 4, 24 12, 24 16 C24 20, 8 28, 8 28" stroke="currentColor" stroke-width="2" fill="none"/>
+        <path d="M24 4 C24 4, 8 12, 8 16 C8 20, 24 28, 24 28" stroke="currentColor" stroke-width="2" fill="none"/>
+        <line x1="10" y1="8" x2="22" y2="8" stroke="currentColor" stroke-width="1.5"/>
+        <line x1="9" y1="13" x2="23" y2="13" stroke="currentColor" stroke-width="1.5"/>
+        <line x1="9" y1="19" x2="23" y2="19" stroke="currentColor" stroke-width="1.5"/>
+        <line x1="10" y1="24" x2="22" y2="24" stroke="currentColor" stroke-width="1.5"/>
+      </svg>
+      <div>
+        <h1>GeneLocus</h1>
+        <span class="tagline">Offline DNA Sequence Workbench</span>
+      </div>
+    </div>
+    <div class="header-right">
+      <button id="guided-demo-btn" class="btn btn-accent" title="Load a guided demo">Guided Demo</button>
+      <button id="theme-toggle" class="btn btn-icon" title="Toggle light/dark theme" aria-label="Toggle theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <nav class="tab-nav" role="tablist">
+    <button class="tab-btn active" data-tab="sequence" role="tab" aria-selected="true">Sequence &amp; ORFs</button>
+    <button class="tab-btn" data-tab="restriction" role="tab" aria-selected="false">Restriction Digest &amp; Gel</button>
+    <button class="tab-btn" data-tab="variants" role="tab" aria-selected="false">Variant Effect Lab</button>
+    <button class="tab-btn" data-tab="genetics" role="tab" aria-selected="false">Inheritance &amp; HWE</button>
+  </nav>
+
+  <main class="app-main">
+    <!-- ==================== SEQUENCE & ORFs TAB ==================== -->
+    <section id="tab-sequence" class="tab-panel active" role="tabpanel">
+      <div class="panel-grid">
+        <div class="card input-card">
+          <h2>Input Sequence</h2>
+          <textarea id="seq-input" placeholder="Paste a DNA sequence or FASTA record here..." rows="6" spellcheck="false"></textarea>
+          <div class="btn-row">
+            <button id="seq-analyze-btn" class="btn btn-primary">Analyze</button>
+            <button id="seq-clear-btn" class="btn">Clear</button>
+            <select id="seq-preset-select" class="select">
+              <option value="">Load preset...</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="card stats-card">
+          <h2>Sequence Statistics</h2>
+          <div id="seq-stats" class="stats-grid">
+            <p class="placeholder">Enter a sequence and click Analyze.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>GC Content Profile <span class="hint">(sliding window)</span></h2>
+        <div id="gc-chart-container" class="chart-container">
+          <svg id="gc-chart" viewBox="0 0 800 200" preserveAspectRatio="xMidYMid meet"></svg>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Six-Frame Translation</h2>
+        <div class="frame-controls">
+          <label>Min ORF length (aa): <input type="number" id="min-orf-length" value="30" min="1" max="500" class="input-number"></label>
+          <button id="find-orfs-btn" class="btn btn-primary">Find ORFs</button>
+        </div>
+        <div id="six-frame-output" class="six-frame-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>Open Reading Frames</h2>
+        <div id="orf-output">
+          <p class="placeholder">Click "Find ORFs" to search all 6 reading frames.</p>
+        </div>
+        <div class="btn-row" id="orf-export-row" style="display:none">
+          <button id="export-orF-csv" class="btn">Export ORFs (CSV)</button>
+          <button id="export-fasta" class="btn">Export FASTA</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Codon Usage</h2>
+        <div id="codon-usage-output">
+          <p class="placeholder">Analyze a sequence to see codon usage frequencies.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== RESTRICTION DIGEST TAB ==================== -->
+    <section id="tab-restriction" class="tab-panel" role="tabpanel">
+      <div class="panel-grid">
+        <div class="card input-card">
+          <h2>Sequence &amp; Enzymes</h2>
+          <textarea id="restriction-input" placeholder="Paste a DNA sequence..." rows="4" spellcheck="false"></textarea>
+          <div class="form-group">
+            <label>Topology:</label>
+            <div class="radio-row">
+              <label><input type="radio" name="topology" value="linear" checked> Linear</label>
+              <label><input type="radio" name="topology" value="circular"> Circular (plasmid)</label>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Select enzymes:</label>
+            <div id="enzyme-checkboxes" class="enzyme-grid"></div>
+          </div>
+          <div class="btn-row">
+            <button id="digest-btn" class="btn btn-primary">Digest</button>
+            <button id="restriction-clear-btn" class="btn">Clear</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Restriction Map</h2>
+          <div id="restriction-map-container" class="map-container">
+            <svg id="restriction-map" viewBox="0 0 1000 120" preserveAspectRatio="xMidYMid meet"></svg>
+          </div>
+          <div id="digest-summary" class="digest-summary">
+            <p class="placeholder">Select enzymes and click Digest.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Virtual Agarose Gel</h2>
+        <div id="gel-container" class="gel-container">
+          <svg id="gel-svg" viewBox="0 0 600 400" preserveAspectRatio="xMidYMid meet"></svg>
+        </div>
+        <div id="fragment-table-container"></div>
+      </div>
+    </section>
+
+    <!-- ==================== VARIANT EFFECT LAB TAB ==================== -->
+    <section id="tab-variants" class="tab-panel" role="tabpanel">
+      <div class="panel-grid">
+        <div class="card input-card">
+          <h2>Reference Sequence (CDS)</h2>
+          <textarea id="variant-ref-input" placeholder="Paste the reference coding sequence..." rows="4" spellcheck="false"></textarea>
+        </div>
+        <div class="card input-card">
+          <h2>Mutant / Alternate Sequence</h2>
+          <textarea id="variant-alt-input" placeholder="Paste the mutant coding sequence..." rows="4" spellcheck="false"></textarea>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button id="variant-compare-btn" class="btn btn-primary">Compare &amp; Classify</button>
+        <button id="variant-clear-btn" class="btn">Clear</button>
+        <select id="variant-preset-select" class="select">
+          <option value="">Load variant preset...</option>
+        </select>
+      </div>
+
+      <div id="variant-results"></div>
+    </section>
+
+    <!-- ==================== INHERITANCE & HWE TAB ==================== -->
+    <section id="tab-genetics" class="tab-panel" role="tabpanel">
+      <div class="card">
+        <h2>Punnett Square Generator</h2>
+        <div class="punnett-controls">
+          <div class="form-group">
+            <label>Parent 1 genotype:</label>
+            <input type="text" id="punnett-parent1" value="Aa" class="input-text" placeholder="e.g. Aa or AaBb">
+          </div>
+          <div class="form-group">
+            <label>Parent 2 genotype:</label>
+            <input type="text" id="punnett-parent2" value="Aa" class="input-text" placeholder="e.g. Aa or AaBb">
+          </div>
+          <div class="form-group">
+            <label>Inheritance pattern:</label>
+            <select id="punnett-dominance" class="select">
+              <option value="complete">Complete dominance</option>
+              <option value="incomplete">Incomplete dominance</option>
+              <option value="codominance">Codominance</option>
+            </select>
+          </div>
+          <button id="punnett-btn" class="btn btn-primary">Generate Square</button>
+        </div>
+        <div id="punnett-output"></div>
+      </div>
+
+      <div class="card">
+        <h2>Hardy-Weinberg Equilibrium</h2>
+        <div class="hwe-controls">
+          <div class="form-group">
+            <label>Observed homozygous dominant (p^2):</label>
+            <input type="number" id="hwe-homodom" value="490" min="0" class="input-number">
+          </div>
+          <div class="form-group">
+            <label>Observed heterozygous (2pq):</label>
+            <input type="number" id="hwe-hetero" value="420" min="0" class="input-number">
+          </div>
+          <div class="form-group">
+            <label>Observed homozygous recessive (q^2):</label>
+            <input type="number" id="hwe-homorec" value="90" min="0" class="input-number">
+          </div>
+          <button id="hwe-btn" class="btn btn-primary">Analyze Population</button>
+        </div>
+        <div id="hwe-output"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <p>GeneLocus v1.0.0 | Offline-first DNA analysis | For educational use only. Not for clinical diagnosis.</p>
+    <p class="ai-disclosure">AI-assisted development disclosure: This tool was built with AI assistance (Mistral Vibe) under human direction. All code is original and runs fully offline with zero external dependencies.</p>
+  </footer>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
