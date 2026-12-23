@@ -155,6 +155,19 @@ describe('Presets', () => {
     assert.equal(r.variants[0].type, 'frameshift');
   });
 
+  test('BRCA1 label does not claim "exon 11" (regression: was mislabeled)', () => {
+    const p = getPreset('brca1_frameshift');
+    assert.ok(!p.name.toLowerCase().includes('exon 11'), 'name should not say "exon 11"');
+    assert.ok(!p.description.toLowerCase().includes('exon 11'), 'description should not say "exon 11"');
+    assert.ok(p.name.toLowerCase().includes('illustrative') || p.description.toLowerCase().includes('illustrative'));
+  });
+
+  test('BRCA1 reference label is accurate', () => {
+    const ref = PRESETS['brca1_reference'];
+    assert.ok(!ref.name.toLowerCase().includes('exon 11'));
+    assert.ok(ref.name.toLowerCase().includes('illustrative') || ref.description.toLowerCase().includes('illustrative'));
+  });
+
   // Lactase HWE
   test('Lactase preset has valid DNA sequence', () => {
     const p = getPreset('lactase_hwe');

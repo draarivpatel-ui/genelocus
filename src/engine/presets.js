@@ -43,22 +43,23 @@ const GFP_PLASMID = {
 };
 
 // ---------------------------------------------------------------------------
-// Preset 3: BRCA1 Exon Frameshift Demo
-// A 1-bp deletion causing a frameshift in BRCA1 exon 11
+// Preset 3: BRCA1 N-terminal Frameshift Demo
+// A 1-bp deletion causing a frameshift in an illustrative BRCA1 N-terminal
+// coding region excerpt (not a specific annotated exon)
 // ---------------------------------------------------------------------------
 
 const BRCA1_REFERENCE = {
   id: 'brca1-reference',
-  name: 'BRCA1 Exon 11 Fragment (Reference)',
-  description: 'A fragment of BRCA1 exon 11. BRCA1 is a tumor suppressor gene; mutations increase breast and ovarian cancer risk.',
+  name: 'BRCA1 N-terminal Coding Region Excerpt (illustrative)',
+  description: 'An illustrative excerpt of the BRCA1 N-terminal coding region (starts at the ATG initiation codon). BRCA1 is a tumor suppressor gene; mutations increase breast and ovarian cancer risk. This is a synthetic teaching fragment, not a full annotated exon.',
   sequence: 'ATGGATTTATCTGCTCTTCGCGTTGAAGAAGTACAAAATGTCATTAATGCTATGCAGAAAATCTTAGAGTGTCCCATCTGTCTGGAGTTGATCAAGGAACCTGTCTCCACAAAGTGTGACCACATATTTTGCAAATTTTGCATGCTGAAACTTCTCAACCAGAAGAAAGGGCCTTCACAGTGTCCTTTATGTAAGAATGATATAACCAAAAGGAGCCTACAAGAAAGTACGAGATTTAGTCCGACTGCTAAACAGTTTAAATCCTGGAATTGATTCTTGTGGATGTTTACATTTGGGAGCAAATCACAAATTGCTTCCAGTTCGTAAACAGTTTGTCTAATTGTTGGCAGGAGCCTGTTCGTAAGTTATTAAAGAAGGCTGATGCTTTAGATAAATTCAGATGTCATCTTACTAGTTTTATGAAACAGAAACAAATGAAAGTACAGTTTGCAGAAATGAAACAGAAACAAATGAAAGTACAGTTTGCAGAAATG',
   mutation: null,
 };
 
 const BRCA1_FRAMESHIFT = {
   id: 'brca1-frameshift',
-  name: 'BRCA1 Exon 11 Frameshift (1-bp Deletion)',
-  description: 'A single nucleotide deletion (del) at position 40 causes a frameshift. Every codon after the deletion is changed, typically creating a premature stop codon. This is how many pathogenic BRCA1 variants work.',
+  name: 'BRCA1 N-terminal Frameshift (1-bp Deletion, illustrative)',
+  description: 'A single nucleotide deletion (del) at position 40 in an illustrative BRCA1 N-terminal coding excerpt causes a frameshift. Every codon after the deletion is changed, typically creating a premature stop codon. This is how many pathogenic BRCA1 variants work.',
   sequence: 'ATGGATTTATCTGCTCTTCGCGTTGAAGAAGTACAAAATGTCATTAATGCTATGCAGAAAATCTTAGAGTGTCCCATCTGTCTGGAGTTGATCAAGGAACCTGTCTCCACAAAGTGTGACCACATATTTTGCAAATTTTGCATGCTGAAACTTCTCAACCAGAAGAAAGGGCCTTCACAGTGTCCTTTATGTAAGAATGATATAACCAAAAGGAGCCTACAAGAAAGTACGAGATTTAGTCCGACTGCTAAACAGTTTAAATCCTGGAATTGATTCTTGTGGATGTTTACATTTGGGAGCAAATCACAAATTGCTTCCAGTTCGTAAACAGTTTGTCTAATTGTTGGCAGGAGCCTGTTCGTAAGTTATTAAAGAAGGCTGATGCTTTAGATAAATTCAGATGTCATCTTACTAGTTTTATGAAACAGAAACAAATGAAAGTACAGTTTGCAGAAATGAAACAGAAACAAATGAAAGTACAGTTTGCAGAAATG',
   mutation: { type: 'deletion', position: 40, length: 1 },
   reference: BRCA1_REFERENCE.sequence,
@@ -101,7 +102,7 @@ export const PRESETS = {
 export const PRESET_LIST = [
   { id: 'hbb_sickle', name: 'Beta-Globin Sickle-Cell (Glu6Val)', tab: 'variants', description: HBB_SICKLE.description },
   { id: 'gfp_plasmid', name: 'GFP Plasmid & Restriction Digest', tab: 'restriction', description: GFP_PLASMID.description },
-  { id: 'brca1_frameshift', name: 'BRCA1 Exon Frameshift Demo', tab: 'variants', description: BRCA1_FRAMESHIFT.description },
+  { id: 'brca1_frameshift', name: 'BRCA1 Frameshift Demo (illustrative)', tab: 'variants', description: BRCA1_FRAMESHIFT.description },
   { id: 'lactase_hwe', name: 'Lactase Persistence & Hardy-Weinberg', tab: 'genetics', description: LACTASE_PRESET.description },
 ];
 

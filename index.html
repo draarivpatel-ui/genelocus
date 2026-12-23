@@ -64,6 +64,13 @@
       </div>
 
       <div class="card">
+        <h2>Sequence Transformations</h2>
+        <div id="seq-transformations" class="transform-grid">
+          <p class="placeholder">Analyze a sequence to see complement, reverse complement, and RNA transcription.</p>
+        </div>
+      </div>
+
+      <div class="card">
         <h2>GC Content Profile <span class="hint">(sliding window)</span></h2>
         <div id="gc-chart-container" class="chart-container">
           <svg id="gc-chart" viewBox="0 0 800 200" preserveAspectRatio="xMidYMid meet"></svg>
@@ -87,6 +94,7 @@
         <div class="btn-row" id="orf-export-row" style="display:none">
           <button id="export-orF-csv" class="btn">Export ORFs (CSV)</button>
           <button id="export-fasta" class="btn">Export FASTA</button>
+          <button id="export-json" class="btn">Export JSON</button>
         </div>
       </div>
 
@@ -214,7 +222,7 @@
 
   <footer class="app-footer">
     <p>GeneLocus v1.0.0 | Offline-first DNA analysis | For educational use only. Not for clinical diagnosis.</p>
-    <p class="ai-disclosure">AI-assisted development disclosure: This tool was built with AI assistance (Mistral Vibe) under human direction. All code is original and runs fully offline with zero external dependencies.</p>
+    <p class="ai-disclosure">AI-assisted development disclosure: This tool was built with AI assistance (Mistral Vibe) under human direction. The codebase runs fully offline with zero external dependencies.</p>
   </footer>
 
   <script type="module" src="js/app.js"></script>

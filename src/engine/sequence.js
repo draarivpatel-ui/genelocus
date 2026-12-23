@@ -500,11 +500,15 @@ export function sequenceSummary(seq) {
     if (counts.hasOwnProperty(b)) counts[b]++;
     else counts.other++;
   }
+  const len = s.length;
+  const gc = counts.G + counts.C;
+  const at = counts.A + counts.T;
   return {
-    length: s.length,
+    length: len,
     counts,
-    gcPercent: Math.round(gcPercent(s) * 100) / 100,
-    atPercent: Math.round((100 - gcPercent(s)) * 100) / 100,
+    gcPercent: len > 0 ? Math.round((gc / len) * 10000) / 100 : 0,
+    atPercent: len > 0 ? Math.round((at / len) * 10000) / 100 : 0,
+    ambiguousPercent: len > 0 ? Math.round((counts.other / len) * 10000) / 100 : 0,
     tm: meltingTemperature(s),
   };
 }

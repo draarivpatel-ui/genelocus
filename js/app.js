@@ -5,7 +5,8 @@
  */
 
 import {
-  parseFASTA, normalizeDNA, reverseComplement, gcContent, gcPercent,
+  parseFASTA, normalizeDNA, complement, reverseComplement, transcribe,
+  gcContent, gcPercent,
   gcSlidingWindow, meltingTemperature, translate, translateSixFrames,
   findORFs, proteinMolecularWeight, codonUsage, relativeSynonymousCodonUsage,
   sequenceSummary, CODON_TABLE, AMINO_ACID_NAMES,
@@ -136,6 +137,7 @@ function initSequenceTab() {
   $('seq-clear-btn').addEventListener('click', () => {
     $('seq-input').value = '';
     $('seq-stats').innerHTML = '<p class="placeholder">Enter a sequence and click Analyze.</p>';
+    $('seq-transformations').innerHTML = '<p class="placeholder">Analyze a sequence to see complement, reverse complement, and RNA transcription.</p>';
     $('gc-chart').innerHTML = '';
     $('six-frame-output').innerHTML = '';
     $('orf-output').innerHTML = '<p class="placeholder">Click "Find ORFs" to search all 6 reading frames.</p>';
@@ -151,6 +153,18 @@ function initSequenceTab() {
   $('export-orF-csv').addEventListener('click', () => {
     if (state.currentORFs.length > 0) {
       downloadFile(exportORFCSV(state.currentORFs), 'orfs.csv', 'text/csv');
+    }
+  });
+  $('export-json').addEventListener('click', () => {
+    if (state.currentSequence) {
+      const data = {
+        sequence: state.currentSequence,
+        summary: sequenceSummary(state.currentSequence),
+        orfs: state.currentORFs,
+        codonUsage: codonUsage(state.currentSequence),
+        rscu: relativeSynonymousCodonUsage(state.currentSequence),
+      };
+      downloadFile(exportJSON(data), 'genelocus-analysis.json', 'application/json');
     }
   });
 }
@@ -178,6 +192,9 @@ function analyzeSequence() {
   const summary = sequenceSummary(seq);
   renderStats(summary);
 
+  // Sequence transformations (complement, reverse complement, RNA)
+  renderTransformations(seq);
+
   // GC chart
   renderGCChart(seq);
 
@@ -186,6 +203,29 @@ function analyzeSequence() {
 
   // Codon usage
   renderCodonUsage(seq);
+}
+
+function renderTransformations(seq) {
+  const container = $('seq-transformations');
+  container.innerHTML = '';
+
+  const transforms = [
+    { label: "Complement (3' to 5')", value: complement(seq) },
+    { label: "Reverse Complement (5' to 3')", value: reverseComplement(seq) },
+    { label: 'RNA Transcription (T to U)', value: transcribe(seq) },
+  ];
+
+  for (const t of transforms) {
+    const box = el('div', 'transform-box');
+    box.appendChild(el('div', 'transform-label', t.label));
+    const seqDiv = el('div', 'transform-seq mono');
+    const display = t.value.length > 120 ? t.value.slice(0, 120) + '...' : t.value;
+    seqDiv.textContent = display;
+    seqDiv.title = t.value;
+    box.appendChild(seqDiv);
+    box.appendChild(el('div', 'transform-length', `${t.value.length} nt`));
+    container.appendChild(box);
+  }
 }
 
 function renderStats(summary) {
@@ -312,14 +352,28 @@ function renderSixFrames(seq) {
     const card = el('div', 'frame-card');
     card.appendChild(el('div', 'frame-label', `Frame ${frame.frame} (${frame.direction})`));
     const proteinDiv = el('div', 'frame-protein');
-    // Color-code start (M) and stop (*)
-    const html = escapeHtml(frame.protein)
-      .replace(/M/g, '<span class="start">M</span>')
-      .replace(/\*/g, '<span class="stop">*</span>');
+    // Only the leading M (position 0) is a potential translation start.
+    // Internal M residues are ordinary methionines, not start codons.
+    const protein = frame.protein;
+    let html = '';
+    for (let i = 0; i < protein.length; i++) {
+      const ch = protein[i];
+      if (ch === '*') {
+        html += '<span class="stop" title="Stop codon">*</span>';
+      } else if (ch === 'M' && i === 0) {
+        html += '<span class="start" title="Potential start (leading Met)">M</span>';
+      } else {
+        html += escapeHtml(ch);
+      }
+    }
     proteinDiv.innerHTML = html || '(no translation)';
     card.appendChild(proteinDiv);
     container.appendChild(card);
   }
+
+  const legend = el('p', 'frame-legend');
+  legend.innerHTML = '<span class="start">M</span> at position 0 = potential start (Met). Internal M = methionine residue. <span class="stop">*</span> = stop codon.';
+  container.appendChild(legend);
 }
 
 function findOrfsAndRender() {
@@ -382,6 +436,7 @@ function renderCodonUsage(seq) {
   const container = $('codon-usage-output');
   container.innerHTML = '';
   const usage = codonUsage(seq);
+  const rscu = relativeSynonymousCodonUsage(seq);
   const entries = Object.entries(usage);
   if (entries.length === 0) {
     container.appendChild(el('p', 'placeholder', 'No complete codons found.'));
@@ -398,7 +453,7 @@ function renderCodonUsage(seq) {
   const table = el('table');
   const thead = el('thead');
   const headerRow = el('tr');
-  for (const h of ['Amino Acid', 'Codon', 'Count', 'Frequency', 'Bar']) {
+  for (const h of ['Amino Acid', 'Codon', 'Count', 'Frequency', 'RSCU', 'Bar']) {
     headerRow.appendChild(el('th', '', h));
   }
   thead.appendChild(headerRow);
@@ -425,6 +480,12 @@ function renderCodonUsage(seq) {
       row.appendChild(el('td', 'mono', c.codon));
       row.appendChild(el('td', '', String(c.count)));
       row.appendChild(el('td', '', (c.frequency * 100).toFixed(1) + '%'));
+      const rscuVal = rscu[c.codon];
+      const rscuCell = el('td', '', rscuVal !== undefined ? rscuVal.toFixed(2) : '-');
+      if (rscuVal !== undefined && rscuVal > 1.5) rscuCell.style.color = 'var(--accent)';
+      if (rscuVal !== undefined && rscuVal < 0.5) rscuCell.style.opacity = '0.5';
+      rscuCell.title = 'Relative Synonymous Codon Usage: observed / expected if all synonymous codons used equally';
+      row.appendChild(rscuCell);
       const barCell = el('td');
       const bar = el('div');
       bar.style.cssText = `height:8px;background:var(--accent);border-radius:4px;width:${(c.count / maxCount) * 100}%`;
@@ -435,6 +496,10 @@ function renderCodonUsage(seq) {
   }
   table.appendChild(tbody);
   container.appendChild(table);
+
+  const note = el('p', 'hint mt-2');
+  note.textContent = 'RSCU = 1.0 means no bias; >1.0 means over-represented; <1.0 means under-represented among synonymous codons.';
+  container.appendChild(note);
 }
 
 // ---------------------------------------------------------------------------
@@ -509,6 +574,56 @@ function renderRestrictionMap(seq, enzymes, circular) {
   const W = 1000, H = 120;
   const midY = H / 2;
 
+  // Remove any existing tooltip
+  const oldTooltip = document.getElementById('map-tooltip');
+  if (oldTooltip) oldTooltip.remove();
+
+  // Create tooltip element
+  const tooltip = el('div', 'map-tooltip');
+  tooltip.id = 'map-tooltip';
+  tooltip.style.cssText = 'position:fixed;display:none;background:var(--bg-secondary);border:1px solid var(--border);border-radius:6px;padding:8px 12px;font-size:0.8rem;z-index:1000;pointer-events:none;box-shadow:0 4px 12px rgba(0,0,0,0.3);max-width:300px';
+  document.body.appendChild(tooltip);
+
+  function showTooltip(e, site) {
+    const enzyme = ENZYMES[site.enzyme];
+    tooltip.innerHTML = `<strong>${escapeHtml(site.enzyme)}</strong><br>` +
+      `Recognition: <span class="mono">${escapeHtml(enzyme.recognition)}</span><br>` +
+      `Site position: ${site.position}<br>` +
+      `Cut position: ${site.cutPosition}<br>` +
+      `Overhang: ${enzyme.overhang === 'blunt' ? 'Blunt' : escapeHtml(enzyme.overhang + ' (' + enzyme.overhangSeq + ')')}<br>` +
+      `<em>Click to highlight in table</em>`;
+    tooltip.style.display = 'block';
+    tooltip.style.left = (e.clientX + 12) + 'px';
+    tooltip.style.top = (e.clientY + 12) + 'px';
+  }
+
+  function hideTooltip() {
+    tooltip.style.display = 'none';
+  }
+
+  function highlightSite(site) {
+    // Highlight the corresponding row in the digest summary table
+    const rows = document.querySelectorAll('#digest-summary table tbody tr');
+    rows.forEach((row) => {
+      row.classList.remove('highlighted');
+      const firstCell = row.querySelector('td');
+      if (firstCell && firstCell.textContent === site.enzyme) {
+        const posCell = row.querySelectorAll('td')[2];
+        if (posCell && parseInt(posCell.textContent, 10) === site.position) {
+          row.classList.add('highlighted');
+          row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }
+    });
+  }
+
+  function makeInteractive(element, site) {
+    element.style.cursor = 'pointer';
+    element.addEventListener('mousemove', (e) => showTooltip(e, site));
+    element.addEventListener('mouseleave', hideTooltip);
+    element.addEventListener('click', () => highlightSite(site));
+  }
+
   // Backbone
   if (circular) {
     const circle = document.createElementNS(ns, 'circle');
@@ -532,6 +647,7 @@ function renderRestrictionMap(seq, enzymes, circular) {
       line.setAttribute('y2', midY + 55 * Math.sin(angle));
       line.setAttribute('stroke', '#f85149');
       line.setAttribute('stroke-width', '2');
+      makeInteractive(line, site);
       svg.appendChild(line);
 
       const text = document.createElementNS(ns, 'text');
@@ -541,6 +657,7 @@ function renderRestrictionMap(seq, enzymes, circular) {
       text.setAttribute('font-size', '9');
       text.setAttribute('fill', '#f85149');
       text.textContent = site.enzyme;
+      makeInteractive(text, site);
       svg.appendChild(text);
     }
   } else {
@@ -581,6 +698,7 @@ function renderRestrictionMap(seq, enzymes, circular) {
       tick.setAttribute('x2', x); tick.setAttribute('y2', midY + 10);
       tick.setAttribute('stroke', color);
       tick.setAttribute('stroke-width', '2');
+      makeInteractive(tick, site);
       svg.appendChild(tick);
 
       // Stagger labels
@@ -595,6 +713,7 @@ function renderRestrictionMap(seq, enzymes, circular) {
       text.setAttribute('font-size', '9');
       text.setAttribute('fill', color);
       text.textContent = site.enzyme;
+      makeInteractive(text, site);
       svg.appendChild(text);
     }
   }

@@ -705,9 +705,36 @@ describe('Sequence summary', () => {
     assert.equal(s.gcPercent, 50);
   });
 
-  test('summary AT% + GC% = 100', () => {
+  test('summary AT% + GC% = 100 for unambiguous sequence', () => {
     const s = sequenceSummary('ATGCGTACGTAGC');
     assert.ok(Math.abs(s.gcPercent + s.atPercent - 100) < 0.01);
+  });
+
+  test('ACGTNNNN: atPercent=25, gcPercent=25, ambiguousPercent=50 (regression: was 75% AT)', () => {
+    const s = sequenceSummary('ACGTNNNN');
+    assert.equal(s.length, 8);
+    assert.equal(s.counts.A, 1);
+    assert.equal(s.counts.C, 1);
+    assert.equal(s.counts.G, 1);
+    assert.equal(s.counts.T, 1);
+    assert.equal(s.counts.other, 4);
+    assert.equal(s.atPercent, 25);
+    assert.equal(s.gcPercent, 25);
+    assert.equal(s.ambiguousPercent, 50);
+  });
+
+  test('all-ambiguous sequence: atPercent=0, gcPercent=0, ambiguousPercent=100', () => {
+    const s = sequenceSummary('NNNN');
+    assert.equal(s.atPercent, 0);
+    assert.equal(s.gcPercent, 0);
+    assert.equal(s.ambiguousPercent, 100);
+  });
+
+  test('empty sequence: all percentages are 0', () => {
+    const s = sequenceSummary('');
+    assert.equal(s.atPercent, 0);
+    assert.equal(s.gcPercent, 0);
+    assert.equal(s.ambiguousPercent, 0);
   });
 
   test('summary includes Tm', () => {

@@ -501,24 +501,34 @@ describe('Chi-square test', () => {
 // Chi-square P-value Tests
 // ---------------------------------------------------------------------------
 
-describe('Chi-square p-value approximation', () => {
+describe('Chi-square p-value (accurate incomplete gamma)', () => {
   test('chiSq=0 gives p=1', () => {
     assert.equal(chiSquarePValue(0, 1), 1.0);
   });
 
-  test('chiSq=3.841 (df=1) gives p≈0.05', () => {
+  test('chiSq=0.01, df=1 gives p≈0.9203 (regression: was 0.499 with old table)', () => {
+    const p = chiSquarePValue(0.01, 1);
+    assert.ok(Math.abs(p - 0.9203) < 0.001, `expected ~0.9203, got ${p}`);
+  });
+
+  test('chiSq=3.841, df=1 gives p≈0.050 (critical value)', () => {
     const p = chiSquarePValue(3.841, 1);
-    assert.ok(Math.abs(p - 0.05) < 0.01);
+    assert.ok(Math.abs(p - 0.050) < 0.001, `expected ~0.050, got ${p}`);
   });
 
-  test('chiSq=6.635 (df=1) gives p≈0.01', () => {
+  test('chiSq=6.635, df=1 gives p≈0.010 (critical value)', () => {
     const p = chiSquarePValue(6.635, 1);
-    assert.ok(Math.abs(p - 0.01) < 0.005);
+    assert.ok(Math.abs(p - 0.010) < 0.001, `expected ~0.010, got ${p}`);
   });
 
-  test('chiSq very large gives p=0.001', () => {
+  test('chiSq=10.828, df=1 gives p≈0.001 (critical value)', () => {
+    const p = chiSquarePValue(10.828, 1);
+    assert.ok(Math.abs(p - 0.001) < 0.0005, `expected ~0.001, got ${p}`);
+  });
+
+  test('chiSq very large gives p near 0 (not clamped to 0.001)', () => {
     const p = chiSquarePValue(100, 1);
-    assert.equal(p, 0.001);
+    assert.ok(p < 0.0001, `expected p < 0.0001, got ${p}`);
   });
 
   test('chiSq below critical gives p>0.05', () => {
@@ -526,9 +536,30 @@ describe('Chi-square p-value approximation', () => {
     assert.ok(p > 0.05);
   });
 
-  test('df=2 critical values work', () => {
+  test('df=2: chiSq=5.991 gives p≈0.05', () => {
     const p = chiSquarePValue(5.991, 2);
-    assert.ok(Math.abs(p - 0.05) < 0.01);
+    assert.ok(Math.abs(p - 0.05) < 0.001, `expected ~0.05, got ${p}`);
+  });
+
+  test('df=2: chiSq=9.210 gives p≈0.01', () => {
+    const p = chiSquarePValue(9.210, 2);
+    assert.ok(Math.abs(p - 0.01) < 0.001, `expected ~0.01, got ${p}`);
+  });
+
+  test('p-value is monotonically decreasing in chiSq', () => {
+    const p1 = chiSquarePValue(1.0, 1);
+    const p2 = chiSquarePValue(2.0, 1);
+    const p3 = chiSquarePValue(3.0, 1);
+    assert.ok(p1 > p2 && p2 > p3);
+  });
+
+  test('p-value is always in [0, 1]', () => {
+    for (const chiSq of [0, 0.01, 1, 3.841, 6.635, 10.828, 100]) {
+      for (const df of [1, 2, 3, 5]) {
+        const p = chiSquarePValue(chiSq, df);
+        assert.ok(p >= 0 && p <= 1, `chiSq=${chiSq}, df=${df}: p=${p} out of range`);
+      }
+    }
   });
 });
 

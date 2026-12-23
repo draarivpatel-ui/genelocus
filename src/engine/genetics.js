@@ -314,44 +314,92 @@ export function estimateAlleleFrequencies(homoDom, hetero, homoRec) {
 // ---------------------------------------------------------------------------
 
 /**
- * Chi-square distribution critical values for common alpha levels.
- * Used for approximate p-value estimation.
+ * Natural log of the Gamma function via the Lanczos approximation.
+ * Accurate to ~15 significant digits for x > 0.
  */
-const CHI_SQUARE_CRITICAL = {
-  1: { 0.05: 3.841, 0.01: 6.635, 0.001: 10.828 },
-  2: { 0.05: 5.991, 0.01: 9.210, 0.001: 13.816 },
-  3: { 0.05: 7.815, 0.01: 11.345, 0.001: 16.266 },
-  4: { 0.05: 9.488, 0.01: 13.277, 0.001: 18.467 },
-  5: { 0.05: 11.070, 0.01: 15.086, 0.001: 20.515 },
-};
+function logGamma(x) {
+  const cof = [
+    76.18009172947146, -86.50532032941677, 24.01409824083091,
+    -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5,
+  ];
+  let y = x;
+  let tmp = x + 5.5;
+  tmp -= (x + 0.5) * Math.log(tmp);
+  let ser = 1.000000000190015;
+  for (let j = 0; j < 6; j++) {
+    y += 1;
+    ser += cof[j] / y;
+  }
+  return -tmp + Math.log((2.5066282746310005 * ser) / x);
+}
 
 /**
- * Approximate p-value from chi-square statistic and degrees of freedom.
- * Uses linear interpolation on critical values table.
+ * Upper regularized incomplete gamma function Q(a, x) = Gamma(a, x) / Gamma(a).
+ * Uses series expansion for x < a+1 and continued fraction otherwise
+ * (Numerical Recipes, 3rd ed., section 6.2).
+ *
+ * For df=1 chi-square: Q(1/2, chi2/2) = erfc(sqrt(chi2/2)).
  */
-export function chiSquarePValue(chiSq, df) {
-  const table = CHI_SQUARE_CRITICAL[df];
-  if (!table) {
-    // For df > 5, use approximation
-    if (chiSq < df - 2) return 0.95;
-    if (chiSq > df + 6) return 0.01;
-    return 0.05;
+function gammaincUpper(a, x) {
+  if (x < 0 || a <= 0) return NaN;
+  if (x === 0) return 1.0;
+
+  const gln = logGamma(a);
+  const EPS = 1e-15;
+  const FPMIN = 1e-300;
+  const MAX_ITER = 10000;
+
+  if (x < a + 1) {
+    // Series representation for P(a, x); Q = 1 - P
+    let ap = a;
+    let sum = 1.0 / a;
+    let del = sum;
+    for (let n = 1; n <= MAX_ITER; n++) {
+      ap += 1;
+      del *= x / ap;
+      sum += del;
+      if (Math.abs(del) < Math.abs(sum) * EPS) break;
+    }
+    const P = sum * Math.exp(-x + a * Math.log(x) - gln);
+    return 1.0 - P;
   }
 
+  // Continued fraction representation for Q(a, x)
+  let b = x + 1 - a;
+  let c = 1 / FPMIN;
+  let d = 1 / b;
+  let h = d;
+  for (let i = 1; i <= MAX_ITER; i++) {
+    const an = -i * (i - a);
+    b += 2;
+    d = an * d + b;
+    if (Math.abs(d) < FPMIN) d = FPMIN;
+    c = b + an / c;
+    if (Math.abs(c) < FPMIN) c = FPMIN;
+    d = 1 / d;
+    const del = d * c;
+    h *= del;
+    if (Math.abs(del - 1) < EPS) break;
+  }
+  return Math.exp(-x + a * Math.log(x) - gln) * h;
+}
+
+/**
+ * Accurate p-value from chi-square statistic and degrees of freedom.
+ * p = Q(df/2, chiSq/2), the upper regularized incomplete gamma function.
+ * For df=1 this equals erfc(sqrt(chiSq/2)).
+ *
+ * Examples (df=1):
+ *   chiSq=0.01  -> p ~= 0.9203
+ *   chiSq=3.841 -> p ~= 0.0500
+ *   chiSq=6.635 -> p ~= 0.0100
+ */
+export function chiSquarePValue(chiSq, df) {
   if (chiSq <= 0) return 1.0;
-  if (chiSq >= table[0.001]) return 0.001;
-  if (chiSq >= table[0.01]) {
-    // Interpolate between 0.01 and 0.001
-    const ratio = (chiSq - table[0.01]) / (table[0.001] - table[0.01]);
-    return Math.round((0.01 - ratio * 0.009) * 10000) / 10000;
-  }
-  if (chiSq >= table[0.05]) {
-    // Interpolate between 0.05 and 0.01
-    const ratio = (chiSq - table[0.05]) / (table[0.01] - table[0.05]);
-    return Math.round((0.05 - ratio * 0.04) * 10000) / 10000;
-  }
-  // Below 0.05 threshold
-  return 0.05 + (1 - chiSq / table[0.05]) * 0.45;
+  if (df <= 0) return 1.0;
+  const p = gammaincUpper(df / 2, chiSq / 2);
+  // Clamp to [0, 1] to guard against floating-point drift
+  return Math.min(1, Math.max(0, p));
 }
 
 /**

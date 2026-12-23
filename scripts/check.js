@@ -254,6 +254,7 @@ console.log('\n8. Required files exist:');
 const requiredFiles = [
   'index.html',
   'styles.css',
+  'LICENSE',
   'js/app.js',
   'src/engine/sequence.js',
   'src/engine/restriction.js',
