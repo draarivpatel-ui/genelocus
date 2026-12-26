@@ -56,7 +56,7 @@ GeneLocus is a fully client-side bioinformatics workbench that runs entirely in 
 - Minimal cache-first service worker (`sw.js`) for offline reload
 - Zero external runtime dependencies
 - Zero CDNs, zero external fonts, zero network requests
-- Node.js built-in test runner (`node --test`) for 517 deterministic unit tests and 31 build checks
+- Node.js built-in test runner (`node --test`) for 523 deterministic unit tests and 31 build checks
 
 ## Project Structure
 
@@ -105,7 +105,7 @@ Then open http://localhost:8000 in your browser.
 For the test suite and verification:
 
 ```bash
-npm test        # Run 517 deterministic unit tests
+npm test        # Run 523 deterministic unit tests
 npm run check   # Run 31 build verification checks (syntax, URLs, paths, dashes, git hygiene)
 ```
 
@@ -113,7 +113,7 @@ Requires Node.js >= 18.0.0 for tests. The application itself runs in any modern 
 
 ## Testing
 
-517 deterministic unit tests and 31 build checks covering:
+523 deterministic unit tests and 31 build checks covering:
 
 - All 64 codons in the standard genetic code and full-frame 6-frame translation across stop codons
 - Reverse-complement involution (rc(rc(s)) == s)

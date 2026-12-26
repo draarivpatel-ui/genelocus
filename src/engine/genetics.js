@@ -391,6 +391,12 @@ export function hardyWeinberg(p, q = null) {
  * @returns {object} estimated p, q and expected counts
  */
 export function estimateAlleleFrequencies(homoDom, hetero, homoRec) {
+  if (!Number.isFinite(homoDom) || !Number.isFinite(hetero) || !Number.isFinite(homoRec)) {
+    throw new Error('Genotype counts must be finite numbers');
+  }
+  if (homoDom < 0 || hetero < 0 || homoRec < 0) {
+    throw new Error('Genotype counts cannot be negative');
+  }
   const total = homoDom + hetero + homoRec;
   if (total === 0) throw new Error('Total population cannot be zero');
 
@@ -537,7 +543,7 @@ export function chiSquareTest(observed, expected) {
   const df = observed.length - 2;
   const pValue = chiSquarePValue(chiSq, df);
   const roundedP = Math.round(pValue * 10000) / 10000;
-  const pValueDisplay = roundedP === 0 && pValue > 0 ? '< 0.0001' : String(roundedP);
+  const pValueDisplay = chiSq > 0 && pValue < 0.0001 ? '< 0.0001' : String(roundedP);
 
   return {
     chiSquare: Math.round(chiSq * 10000) / 10000,

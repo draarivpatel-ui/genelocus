@@ -502,6 +502,24 @@ describe('Allele frequency estimation', () => {
     assert.throws(() => estimateAlleleFrequencies(0, 0, 0));
   });
 
+  test('negative homoDom throws', () => {
+    assert.throws(() => estimateAlleleFrequencies(-1, 50, 50), /negative/);
+  });
+
+  test('negative hetero throws', () => {
+    assert.throws(() => estimateAlleleFrequencies(50, -1, 50), /negative/);
+  });
+
+  test('negative homoRec throws', () => {
+    assert.throws(() => estimateAlleleFrequencies(50, 50, -1), /negative/);
+  });
+
+  test('non-finite counts throw', () => {
+    assert.throws(() => estimateAlleleFrequencies(NaN, 50, 50), /finite/);
+    assert.throws(() => estimateAlleleFrequencies(50, Infinity, 50), /finite/);
+    assert.throws(() => estimateAlleleFrequencies(50, 50, -Infinity), /finite/);
+  });
+
   // P1-9 regression: expected counts computed from unrounded p, not rounded hwe.p2
   test('expected counts use unrounded p*p*total (not rounded hwe.p2)', () => {
     // p = (2*1 + 1) / (2*3) = 3/6 = 0.5 exactly, so this is a simple check
@@ -603,7 +621,12 @@ describe('Chi-square test', () => {
   // P1-9 regression: extreme small p-values display as '< 0.0001', not literal 0
   test('pValueDisplay shows < 0.0001 for extreme chi-square', () => {
     const r = chiSquareTest([1000, 0, 0], [250, 500, 250]);
-    assert.ok(r.pValueDisplay === '< 0.0001' || parseFloat(r.pValueDisplay) < 0.0001);
+    assert.equal(r.pValueDisplay, '< 0.0001');
+  });
+
+  test('pValueDisplay shows < 0.0001 for extreme HWE analysis', () => {
+    const r = hardyWeinbergAnalysis(1000, 0, 1000);
+    assert.equal(r.chiSquare.pValueDisplay, '< 0.0001');
   });
 
   test('pValueDisplay shows numeric string for normal p-values', () => {
@@ -731,5 +754,11 @@ describe('Hardy-Weinberg full analysis', () => {
     const a = hardyWeinbergAnalysis(50, 30, 20);
     const b = hardyWeinbergAnalysis(50, 30, 20);
     assert.deepEqual(a, b);
+  });
+
+  test('negative counts throw', () => {
+    assert.throws(() => hardyWeinbergAnalysis(-1, 50, 50), /negative/);
+    assert.throws(() => hardyWeinbergAnalysis(50, -1, 50), /negative/);
+    assert.throws(() => hardyWeinbergAnalysis(50, 50, -1), /negative/);
   });
 });
