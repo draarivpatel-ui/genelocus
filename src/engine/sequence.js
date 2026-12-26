@@ -268,7 +268,7 @@ export function meltingTemperature(seq, saltConc = 50) {
 // ---------------------------------------------------------------------------
 
 /** Translate a DNA sequence to protein using the standard genetic code. */
-export function translate(seq, frame = 0) {
+export function translate(seq, frame = 0, stopAtFirstStop = true) {
   const s = seq.toUpperCase().replace(/U/g, 'T');
   const protein = [];
   for (let i = frame; i + 2 < s.length; i += 3) {
@@ -278,13 +278,13 @@ export function translate(seq, frame = 0) {
       protein.push('X');
     } else {
       protein.push(aa);
-      if (aa === '*') break;
+      if (aa === '*' && stopAtFirstStop) break;
     }
   }
   return protein.join('');
 }
 
-/** Translate all 6 reading frames. Returns array of { frame, direction, protein }. */
+/** Translate all 6 reading frames across stops. Returns array of { frame, direction, offset, protein }. */
 export function translateSixFrames(seq) {
   const s = seq.toUpperCase().replace(/U/g, 'T');
   const rc = reverseComplement(s);
@@ -295,7 +295,7 @@ export function translateSixFrames(seq) {
       frame: `+${f + 1}`,
       direction: 'forward',
       offset: f,
-      protein: translate(s, f),
+      protein: translate(s, f, false),
     });
   }
   for (let f = 0; f < 3; f++) {
@@ -303,7 +303,7 @@ export function translateSixFrames(seq) {
       frame: `-${f + 1}`,
       direction: 'reverse',
       offset: f,
-      protein: translate(rc, f),
+      protein: translate(rc, f, false),
     });
   }
   return results;

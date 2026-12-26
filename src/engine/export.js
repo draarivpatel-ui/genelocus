@@ -5,6 +5,7 @@
  */
 
 import { toFASTA } from './sequence.js';
+import { ENZYMES } from './restriction.js';
 
 // ---------------------------------------------------------------------------
 // FASTA Export
@@ -68,7 +69,8 @@ export function exportDigestCSV(digestResult) {
   rows.push([]);
   rows.push(['Enzyme', 'Recognition Site', 'Cut Position']);
   for (const site of digestResult.cutSites) {
-    rows.push([site.enzyme, '', site.cutPosition]);
+    const recognition = ENZYMES[site.enzyme]?.recognition || '';
+    rows.push([site.enzyme, recognition, site.cutPosition]);
   }
   return rows.map((r) => r.map(csvEscape).join(',')).join('\n') + '\n';
 }
@@ -240,7 +242,7 @@ export function generateLabReport(sections) {
       parts.push('<table>');
       if (v.refCodon) parts.push('<tr><td>Reference codon</td><td>' + escapeHtml(v.refCodon) + ' (' + escapeHtml(v.refName || v.refAA) + ')</td></tr>');
       if (v.altCodon) parts.push('<tr><td>Alternate codon</td><td>' + escapeHtml(v.altCodon) + ' (' + escapeHtml(v.altName || v.altAA) + ')</td></tr>');
-      if (v.grantham !== null && v.grantham !== undefined) parts.push('<tr><td>Grantham distance</td><td>' + v.grantham + ' (' + escapeHtml(v.granthamCategory || '') + ')</td></tr>');
+      if (v.grantham !== null && v.grantham !== undefined) parts.push('<tr><td>Grantham distance</td><td>' + v.grantham + ' (' + escapeHtml((v.granthamCategory || '').replace(/_/g, ' ')) + ')</td></tr>');
       parts.push('<tr><td>Severity</td><td>' + escapeHtml(v.severity || '') + '</td></tr>');
       parts.push('</table>');
       parts.push('<p>' + escapeHtml(v.explanation) + '</p>');

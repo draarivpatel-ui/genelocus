@@ -333,6 +333,42 @@ describe('Circular digest', () => {
     const b = digestCircular(seq, ['EcoRI', 'BamHI']);
     assert.deepEqual(a, b);
   });
+
+  test('circular findCutSites detects origin-spanning recognition site', () => {
+    // GAATTC spans origin: 'GA' at end (pos 24-25), 'ATTC' at start (pos 0-3)
+    const seq = 'ATTC' + 'A'.repeat(20) + 'GA';
+    assert.equal(findCutSites(seq, 'EcoRI', false).length, 0);
+    const circularSites = findCutSites(seq, 'EcoRI', true);
+    assert.equal(circularSites.length, 1);
+    assert.equal(circularSites[0].position, 24);
+    assert.equal(getCutPosition(seq, 'EcoRI', 24, true), 25);
+  });
+
+  test('circular getCutPosition wraps around origin modulo length', () => {
+    // PstI (CTGCAG, cutTop=5) spans origin: 'CT' at pos 24-25, 'GCAG' at pos 0-3 -> cut at (24+5)%26 = 3
+    const seq = 'GCAG' + 'A'.repeat(20) + 'CT';
+    const sites = findCutSites(seq, 'PstI', true);
+    assert.equal(sites.length, 1);
+    assert.equal(sites[0].position, 24);
+    assert.equal(getCutPosition(seq, 'PstI', 24, true), 3);
+  });
+
+  test('circular digest includes origin-spanning site and sums to sequence length', () => {
+    // Origin-spanning EcoRI (cut at 25) + internal BamHI at pos 10 (cut at 11)
+    const seq = 'ATTC' + 'A'.repeat(6) + 'GGATCC' + 'C'.repeat(8) + 'GA';
+    const fragments = digestCircular(seq, ['EcoRI', 'BamHI']);
+    assert.equal(fragments.length, 2);
+    assert.equal(fragments.reduce((a, b) => a + b, 0), seq.length);
+    assert.ok(fragments.every((f) => f > 0));
+  });
+
+  test('circular digest deduplicates coincident cut positions (never emits 0-bp fragments)', () => {
+    const seq = 'GAATTC' + 'A'.repeat(20) + 'GGATCC' + 'C'.repeat(20);
+    const fragments = digestCircular(seq, ['EcoRI', 'EcoRI', 'BamHI', 'BamHI']);
+    assert.equal(fragments.length, 2);
+    assert.ok(fragments.every((f) => f > 0), `unexpected 0-bp fragment in ${fragments}`);
+    assert.equal(fragments.reduce((a, b) => a + b, 0), seq.length);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -516,5 +552,15 @@ describe('Restriction map', () => {
   test('empty sequence gives empty sites', () => {
     const map = restrictionMap('', ['EcoRI'], false, 1000);
     assert.equal(map.sites.length, 0);
+  });
+
+  test('restrictionMap includes cutPosition for every site', () => {
+    const seq = 'GAATTC' + 'A'.repeat(20) + 'GGATCC' + 'C'.repeat(20);
+    const map = restrictionMap(seq, ['EcoRI', 'BamHI'], true, 1000);
+    assert.equal(map.sites.length, 2);
+    assert.equal(map.sites[0].enzyme, 'EcoRI');
+    assert.equal(map.sites[0].cutPosition, 1);
+    assert.equal(map.sites[1].enzyme, 'BamHI');
+    assert.equal(map.sites[1].cutPosition, 27);
   });
 });

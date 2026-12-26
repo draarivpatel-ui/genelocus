@@ -184,8 +184,8 @@ for (const doc of docFiles) {
     continue;
   }
   const content = readFileSync(docPath, 'utf-8');
-  const emDash = content.includes('\u2014'); // —
-  const enDash = content.includes('\u2013'); // –
+  const emDash = content.includes('\u2014'); // U+2014 em dash
+  const enDash = content.includes('\u2013'); // U+2013 en dash
   if (emDash || enDash) {
     dashOk = false;
     const lines = content.split('\n');
@@ -247,6 +247,15 @@ try {
   check('git branch readable', false, e.message);
 }
 
+// Check git log for Co-Authored-By trailers
+try {
+  const gitLog = execSync('git log --format=%B', { cwd: ROOT, encoding: 'utf-8' });
+  const hasCoAuthor = /Co-Authored-By:/i.test(gitLog);
+  check('Zero Co-Authored-By trailers in git log', !hasCoAuthor, hasCoAuthor ? 'Found Co-Authored-By in commit history' : '');
+} catch (e) {
+  check('git log readable', false, e.message);
+}
+
 // ---------------------------------------------------------------------------
 // 8. Required files exist
 // ---------------------------------------------------------------------------
@@ -254,6 +263,7 @@ console.log('\n8. Required files exist:');
 const requiredFiles = [
   'index.html',
   'styles.css',
+  'sw.js',
   'LICENSE',
   'js/app.js',
   'src/engine/sequence.js',

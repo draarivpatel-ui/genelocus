@@ -10,21 +10,41 @@
 // Punnett Square Generator
 // ---------------------------------------------------------------------------
 
+const XLINKED_GENOTYPE_RE = /^X[A-Za-z](?:X[A-Za-z]|Y)$/;
+const XLINKED_GAMETE_RE = /^(?:X[A-Za-z]|Y)$/;
+
+function isXLinkedGenotype(genotype) {
+  return XLINKED_GENOTYPE_RE.test(genotype);
+}
+
+function isXLinkedGamete(gamete) {
+  return XLINKED_GAMETE_RE.test(gamete);
+}
+
 /**
  * Generate all possible gametes from a genotype.
  * @param {string} genotype - e.g. 'Aa', 'AA', 'aa', 'AaBb', 'XAXa'
  * @returns {string[]} array of gamete allele combinations
  */
 export function getGametes(genotype) {
-  // Handle X-linked genotypes
-  if (genotype.includes('X') || genotype.includes('Y')) {
-    return getXLinkedGametes(genotype);
+  const clean = String(genotype || '').trim();
+  if (!clean) {
+    throw new Error('Genotype cannot be empty.');
+  }
+
+  // Handle X-linked genotypes first (before checking autosomal length)
+  if (isXLinkedGenotype(clean)) {
+    return getXLinkedGametes(clean);
+  }
+
+  if (!/^[A-Za-z]+$/.test(clean) || clean.length < 2 || clean.length % 2 !== 0) {
+    throw new Error(`Invalid genotype "${clean}". Use diploid allele pairs (e.g. Aa, Tt, AaBb) or X-linked notation (e.g. XAXa, XAY).`);
   }
 
   // Split into gene pairs (each pair is 2 characters)
   const genes = [];
-  for (let i = 0; i < genotype.length; i += 2) {
-    genes.push(genotype.slice(i, i + 2));
+  for (let i = 0; i < clean.length; i += 2) {
+    genes.push(clean.slice(i, i + 2));
   }
 
   // Generate all combinations (Mendel's law of independent assortment)
@@ -67,8 +87,12 @@ function getXLinkedGametes(genotype) {
  */
 function combineGametes(g1, g2) {
   // Handle X-linked
-  if (g1.includes('X') || g1.includes('Y') || g2.includes('X') || g2.includes('Y')) {
+  if (isXLinkedGamete(g1) || isXLinkedGamete(g2)) {
     return combineXLinked(g1, g2);
+  }
+
+  if (g1.length !== g2.length) {
+    throw new Error(`Cannot combine gametes with mismatched locus counts (${g1} vs ${g2}).`);
   }
 
   // For autosomal: interleave alleles by gene
@@ -95,8 +119,8 @@ function combineXLinked(g1, g2) {
   if (g1 === 'Y') return g2 + 'Y';
   if (g2 === 'Y') return g1 + 'Y';
   // Both X: combine alleles
-  const a1 = g1.replace('X', '');
-  const a2 = g2.replace('X', '');
+  const a1 = g1.slice(1);
+  const a2 = g2.slice(1);
   if (a1 === a2) return 'X' + a1 + 'X' + a2;
   if (a1 === a1.toUpperCase()) return 'X' + a1 + 'X' + a2;
   return 'X' + a2 + 'X' + a1;
@@ -104,20 +128,23 @@ function combineXLinked(g1, g2) {
 
 /**
  * Determine phenotype from genotype based on inheritance pattern.
+ * Dynamically infers each locus's dominant/recessive letter from the genotype
+ * characters (letter.toUpperCase() / letter.toLowerCase()) when not explicitly
+ * matched by options.
  */
 export function getPhenotype(genotype, options = {}) {
   const {
     dominance = 'complete', // 'complete', 'incomplete', 'codominance'
-    dominantAllele = 'A',
-    recessiveAllele = 'a',
+    dominantAllele = null,
+    recessiveAllele = null,
     dominantPhenotype = 'Dominant trait',
     recessivePhenotype = 'Recessive trait',
     intermediatePhenotype = 'Intermediate trait',
     geneNames = null,
   } = options;
 
-  // X-linked
-  if (genotype.includes('X') || genotype.includes('Y')) {
+  // X-linked (route before autosomal locus splitting)
+  if (isXLinkedGenotype(genotype)) {
     return getXLinkedPhenotype(genotype, options);
   }
 
@@ -131,14 +158,28 @@ export function getPhenotype(genotype, options = {}) {
 
   for (let gi = 0; gi < genes.length; gi++) {
     const gene = genes[gi];
-    const dom = geneNames ? geneNames[gi]?.dominant || dominantAllele : dominantAllele;
-    const rec = geneNames ? geneNames[gi]?.recessive || recessiveAllele : recessiveAllele;
-    const domPick = geneNames ? geneNames[gi]?.dominantPhenotype || dominantPhenotype : dominantPhenotype;
-    const recPick = geneNames ? geneNames[gi]?.recessivePhenotype || recessivePhenotype : recessivePhenotype;
-    const intPick = geneNames ? geneNames[gi]?.intermediatePhenotype || intermediatePhenotype : intermediatePhenotype;
+    const letter = gene[0];
+    const inferredDom = letter.toUpperCase();
+    const inferredRec = letter.toLowerCase();
+
+    const explicitDom = geneNames ? geneNames[gi]?.dominant : dominantAllele;
+    const explicitRec = geneNames ? geneNames[gi]?.recessive : recessiveAllele;
+    const dom = (explicitDom && gene.toUpperCase().includes(explicitDom.toUpperCase()))
+      ? explicitDom
+      : inferredDom;
+    const rec = (explicitRec && gene.toUpperCase().includes(explicitRec.toUpperCase()))
+      ? explicitRec
+      : inferredRec;
+
+    const defaultDomLabel = genes.length > 1 ? `Trait ${dom}` : dominantPhenotype;
+    const defaultRecLabel = genes.length > 1 ? `trait ${rec}` : recessivePhenotype;
+    const defaultIntLabel = genes.length > 1 ? `Intermediate ${dom}` : intermediatePhenotype;
+
+    const domPick = geneNames ? (geneNames[gi]?.dominantPhenotype || defaultDomLabel) : defaultDomLabel;
+    const recPick = geneNames ? (geneNames[gi]?.recessivePhenotype || defaultRecLabel) : defaultRecLabel;
+    const intPick = geneNames ? (geneNames[gi]?.intermediatePhenotype || defaultIntLabel) : defaultIntLabel;
 
     const hasDom = gene.includes(dom);
-    const hasRec = gene.includes(rec);
     const homoDom = gene === dom + dom;
     const homoRec = gene === rec + rec;
 
@@ -158,22 +199,45 @@ export function getPhenotype(genotype, options = {}) {
   return phenotypes.join('; ');
 }
 
-function getXLinkedPhenotype(genotype, options) {
+function getXLinkedPhenotype(genotype, options = {}) {
   const {
+    dominance = 'complete',
     dominantPhenotype = 'Dominant trait',
     recessivePhenotype = 'Recessive trait',
-    dominantAllele = 'A',
+    intermediatePhenotype = 'Intermediate trait',
+    dominantAllele = null,
   } = options;
 
-  if (genotype.includes('Y')) {
-    // Male: only one X, so whatever allele is on it is expressed
-    const allele = genotype.replace('X', '').replace('Y', '');
-    return allele === dominantAllele ? dominantPhenotype : recessivePhenotype;
+  if (genotype.endsWith('Y')) {
+    // Male: hemizygous for X, expresses the single X allele
+    const allele = genotype[1];
+    const dom = (dominantAllele && allele.toUpperCase() === dominantAllele.toUpperCase())
+      ? dominantAllele
+      : allele.toUpperCase();
+    return allele === dom ? dominantPhenotype : recessivePhenotype;
   }
 
-  // Female: two X chromosomes
-  const alleles = genotype.replace(/X/g, '');
-  if (alleles.includes(dominantAllele)) {
+  // Female: two X chromosomes (e.g. XAXa -> alleles [genotype[1], genotype[3]])
+  const a1 = genotype[1];
+  const a2 = genotype[3];
+  const alleles = a1 + a2;
+  const dom = (dominantAllele && alleles.toUpperCase().includes(dominantAllele.toUpperCase()))
+    ? dominantAllele
+    : a1.toUpperCase();
+  const rec = dom.toLowerCase();
+
+  if (dominance === 'incomplete') {
+    if (alleles === dom + dom) return dominantPhenotype;
+    if (alleles === rec + rec) return recessivePhenotype;
+    return intermediatePhenotype;
+  }
+  if (dominance === 'codominance') {
+    if (alleles === dom + dom) return dominantPhenotype;
+    if (alleles === rec + rec) return recessivePhenotype;
+    return dominantPhenotype + ' + ' + recessivePhenotype;
+  }
+
+  if (alleles.includes(dom)) {
     return dominantPhenotype;
   }
   return recessivePhenotype;
@@ -182,14 +246,32 @@ function getXLinkedPhenotype(genotype, options) {
 /**
  * Generate a complete Punnett square.
  *
- * @param {string} parent1 - genotype of parent 1 (e.g. 'Aa' or 'AaBb')
+ * @param {string} parent1 - genotype of parent 1 (e.g. 'Aa', 'Tt', 'AaBb', 'XAXa')
  * @param {string} parent2 - genotype of parent 2
  * @param {object} options - dominance pattern and phenotype labels
  * @returns {object} Punnett square result
  */
 export function punnettSquare(parent1, parent2, options = {}) {
-  const gametes1 = getGametes(parent1);
-  const gametes2 = getGametes(parent2);
+  const p1 = String(parent1 || '').trim();
+  const p2 = String(parent2 || '').trim();
+
+  if (!p1 || !p2) {
+    throw new Error('Both parent genotypes are required.');
+  }
+
+  const p1IsX = isXLinkedGenotype(p1);
+  const p2IsX = isXLinkedGenotype(p2);
+
+  if (p1IsX !== p2IsX) {
+    throw new Error(`Cannot cross X-linked genotype with autosomal genotype ("${p1}" x "${p2}").`);
+  }
+
+  const gametes1 = getGametes(p1);
+  const gametes2 = getGametes(p2);
+
+  if (!p1IsX && p1.length !== p2.length) {
+    throw new Error(`Parent genotypes must have matching locus counts ("${p1}" has ${p1.length / 2}, "${p2}" has ${p2.length / 2}).`);
+  }
 
   const cells = [];
   const phenotypeCounts = {};

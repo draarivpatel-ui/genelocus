@@ -80,6 +80,32 @@ describe('Grantham distance', () => {
   test('Asp to Glu distance is 45 (conservative)', () => {
     assert.equal(granthamDistance('D', 'E'), 45);
   });
+
+  // Grantham (1974) Table 2 regression values
+  test('Grantham Table 2: G-K is 127 (symmetric)', () => {
+    assert.equal(granthamDistance('G', 'K'), 127);
+    assert.equal(granthamDistance('K', 'G'), 127);
+  });
+
+  test('Grantham Table 2: F-Y is 22 (symmetric)', () => {
+    assert.equal(granthamDistance('F', 'Y'), 22);
+    assert.equal(granthamDistance('Y', 'F'), 22);
+  });
+
+  test('Grantham Table 2: Y-M is 36 (symmetric)', () => {
+    assert.equal(granthamDistance('Y', 'M'), 36);
+    assert.equal(granthamDistance('M', 'Y'), 36);
+  });
+
+  test('Grantham Table 2: T-H is 47 (symmetric)', () => {
+    assert.equal(granthamDistance('T', 'H'), 47);
+    assert.equal(granthamDistance('H', 'T'), 47);
+  });
+
+  test('Grantham Table 2: I-Y is 33 (symmetric)', () => {
+    assert.equal(granthamDistance('I', 'Y'), 33);
+    assert.equal(granthamDistance('Y', 'I'), 33);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -241,6 +267,35 @@ describe('SNV classification', () => {
     const r = classifySNV('GAG', 'GUG');
     assert.equal(r.type, 'missense');
     assert.equal(r.altAA, 'V');
+  });
+
+  test('missense explanation matches 4-tier granthamCategory', () => {
+    // Sickle cell: Glu->Val, Grantham 121 -> moderately radical
+    const mr = classifySNV('GAG', 'GTG', 18);
+    assert.equal(mr.granthamCategory, 'moderately_radical');
+    assert.ok(mr.explanation.includes('moderately radical'));
+    // Glu->Gly, Grantham 98 -> moderately conservative
+    const mc = classifySNV('GAG', 'GGG', 18);
+    assert.equal(mc.granthamCategory, 'moderately_conservative');
+    assert.ok(mc.explanation.includes('moderately conservative'));
+    // Asp->Glu, Grantham 45 -> conservative
+    const c = classifySNV('GAT', 'GAA', 0);
+    assert.equal(c.granthamCategory, 'conservative');
+    assert.ok(c.explanation.includes('conservative substitution'));
+    // Cys->Trp, Grantham 215 -> radical
+    const rad = classifySNV('TGT', 'TGG', 0);
+    assert.equal(rad.granthamCategory, 'radical');
+    assert.ok(rad.explanation.includes('radical substitution'));
+  });
+
+  test('reports 1-based nucleotide mismatch c.20A>T and codon 7 for sickle cell', () => {
+    const ref = 'ATGGTGCATCTGACTCCTGAGGAGAAG';
+    const alt = 'ATGGTGCATCTGACTCCTGTGGAGAAG';
+    const r = compareSequences(ref, alt);
+    const v = r.variants[0];
+    assert.equal(v.cdsPosition, 20);
+    assert.equal(v.codonNumber, 7);
+    assert.equal(v.hgvsC, 'c.20A>T');
   });
 });
 

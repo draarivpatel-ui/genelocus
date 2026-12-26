@@ -12,7 +12,7 @@ import {
   exportVariantsCSV, exportHWECSV,
   exportJSON, generateLabReport,
 } from '../src/engine/export.js';
-import { codonUsage, findORFs, sequenceSummary } from '../src/engine/sequence.js';
+import { codonUsage, findORFs, sequenceSummary, translate } from '../src/engine/sequence.js';
 import { digest } from '../src/engine/restriction.js';
 import { compareSequences } from '../src/engine/variants.js';
 import { hardyWeinbergAnalysis } from '../src/engine/genetics.js';
@@ -26,8 +26,13 @@ describe('Presets', () => {
     assert.ok(PRESET_LIST.length >= 4);
   });
 
-  test('exactly 4 guided demo presets', () => {
-    assert.equal(PRESET_LIST.length, 4);
+  test('exactly 5 guided demo presets covering all 4 tabs', () => {
+    assert.equal(PRESET_LIST.length, 5);
+    const tabs = new Set(PRESET_LIST.map((p) => p.tab));
+    assert.ok(tabs.has('sequence'));
+    assert.ok(tabs.has('restriction'));
+    assert.ok(tabs.has('variants'));
+    assert.ok(tabs.has('genetics'));
   });
 
   test('all presets have required fields', () => {
@@ -51,7 +56,13 @@ describe('Presets', () => {
 
   test('getGuidedDemo returns PRESET_LIST', () => {
     const demo = getGuidedDemo();
-    assert.equal(demo.length, 4);
+    assert.equal(demo.length, 5);
+  });
+
+  test('HBB reference description reconciles codon 7 CDS and Glu6 mature numbering', () => {
+    const ref = getPreset('hbb_reference');
+    assert.ok(ref.description.includes('codon 7 of the CDS'));
+    assert.ok(ref.description.includes('Glu6 in mature beta-globin'));
   });
 
   // HBB Sickle Cell
@@ -104,9 +115,11 @@ describe('Presets', () => {
     assert.ok(p.sequence.startsWith('GAATTC'));
   });
 
-  test('GFP plasmid ends with BamHI site', () => {
+  test('GFP plasmid contains BamHI site flanking EGFP insert with synthetic vector backbone', () => {
     const p = getPreset('gfp_plasmid');
-    assert.ok(p.sequence.endsWith('GGATCC'));
+    assert.equal(p.sequence.indexOf('GGATCC'), 726);
+    assert.equal(p.sequence.length, 3432);
+    assert.ok(p.notes.includes('239 aa (EGFP'));
   });
 
   test('GFP plasmid is marked circular', () => {
@@ -120,10 +133,11 @@ describe('Presets', () => {
     assert.ok(p.enzymes.includes('BamHI'));
   });
 
-  test('GFP plasmid digest produces fragments summing to length', () => {
+  test('GFP plasmid circular EcoRI+BamHI digest yields 2706 bp vector + 726 bp insert', () => {
     const p = getPreset('gfp_plasmid');
     const result = digest(p.sequence, p.enzymes, true);
     assert.equal(result.totalBP, p.sequence.length);
+    assert.deepEqual(result.fragments, [2706, 726]);
   });
 
   test('GFP plasmid has ATG start codon after EcoRI', () => {
@@ -168,10 +182,22 @@ describe('Presets', () => {
     assert.ok(ref.name.toLowerCase().includes('illustrative') || ref.description.toLowerCase().includes('illustrative'));
   });
 
+  test('BRCA1 reference is clean NM_007294 CDS divisible by 3 with zero internal stops', () => {
+    const ref = PRESETS['brca1_reference'];
+    assert.equal(ref.sequence.length % 3, 0);
+    assert.equal(ref.sequence.length, 480);
+    const prot = translate(ref.sequence, 0, false);
+    assert.ok(!prot.includes('*'), 'BRCA1 reference should have zero internal stop codons');
+    assert.equal(prot.length, 160);
+  });
+
   // Lactase HWE
-  test('Lactase preset has valid DNA sequence', () => {
+  test('Lactase preset has verified GRCh38 MCM6 intron 13 sequence centered on rs4988235', () => {
     const p = getPreset('lactase_hwe');
     assert.ok(/^[ACGT]+$/.test(p.sequence));
+    assert.equal(p.sequence.length, 201);
+    assert.equal(p.sequence[100], 'C');
+    assert.ok(p.sequence.includes('GATAATGTAGCCCCTGGCCTC'));
   });
 
   test('Lactase preset has HWE example data', () => {
@@ -259,11 +285,13 @@ describe('CSV export', () => {
     assert.ok(lines[0].includes('Frame'));
   });
 
-  test('exportDigestCSV has fragment data', () => {
+  test('exportDigestCSV has fragment data and populated recognition sites', () => {
     const result = digest('GAATTC' + 'A'.repeat(20) + 'GGATCC', ['EcoRI', 'BamHI'], false);
     const csv = exportDigestCSV(result);
     assert.ok(csv.includes('Fragment'));
     assert.ok(csv.includes('Length'));
+    assert.ok(csv.includes('GAATTC'));
+    assert.ok(csv.includes('GGATCC'));
   });
 
   test('exportVariantsCSV has header row', () => {

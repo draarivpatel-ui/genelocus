@@ -288,9 +288,66 @@ describe('Punnett square', () => {
   });
 
   test('grid dimensions match gamete counts', () => {
-    const r = punnettSquare('AaBb', 'Aa', opts);
+    const r = punnettSquare('AaBb', 'AaBb', opts);
     assert.equal(r.grid.length, 4); // 4 gametes from AaBb
-    assert.equal(r.grid[0].length, 2); // 2 gametes from Aa
+    assert.equal(r.grid[0].length, 4); // 4 gametes from AaBb
+  });
+
+  // Regression tests: dynamic allele inference, locus validation, X-linked
+  test('Tt x Tt computes exact 3:1 phenotypic ratio (dynamic alleles, not hardcoded A/a)', () => {
+    const r = punnettSquare('Tt', 'Tt', {
+      dominance: 'complete',
+      dominantPhenotype: 'Dominant',
+      recessivePhenotype: 'Recessive',
+    });
+    assert.equal(r.totalCells, 4);
+    assert.equal(r.genotypeCounts['TT'], 1);
+    assert.equal(r.genotypeCounts['Tt'], 2);
+    assert.equal(r.genotypeCounts['tt'], 1);
+    assert.equal(r.phenotypeCounts['Dominant'], 3);
+    assert.equal(r.phenotypeCounts['Recessive'], 1);
+  });
+
+  test('Bb x Bb computes exact 3:1 ratio even when legacy dominantAllele A is passed', () => {
+    const r = punnettSquare('Bb', 'Bb', opts);
+    assert.equal(r.phenotypeCounts['Dominant'], 3);
+    assert.equal(r.phenotypeCounts['Recessive'], 1);
+  });
+
+  test('RrYy x RrYy dihybrid without explicit geneNames computes 9:3:3:1 ratio', () => {
+    const r = punnettSquare('RrYy', 'RrYy', { dominance: 'complete' });
+    assert.equal(r.totalCells, 16);
+    const values = Object.values(r.phenotypeCounts).sort((a, b) => b - a);
+    assert.deepEqual(values, [9, 3, 3, 1]);
+  });
+
+  test('mismatched locus counts (AaBb x Aa) throws clean error instead of emitting undefined', () => {
+    assert.throws(() => punnettSquare('AaBb', 'Aa', opts), /matching locus/i);
+  });
+
+  test('crossing X-linked with autosomal genotype throws clean error', () => {
+    assert.throws(() => punnettSquare('XAXa', 'Aa', opts), /X-linked/i);
+  });
+
+  test('X-linked cross with dynamic non-A allele (XHXh x XhY) computes 1:1 ratio', () => {
+    const r = punnettSquare('XHXh', 'XhY', {
+      dominance: 'complete',
+      dominantPhenotype: 'Dominant',
+      recessivePhenotype: 'Recessive',
+    });
+    assert.equal(r.totalCells, 4);
+    assert.equal(r.phenotypeCounts['Dominant'], 2);
+    assert.equal(r.phenotypeCounts['Recessive'], 2);
+  });
+
+  test('X-linked cross XAXa x XAY without dominantAllele option computes 3:1 ratio', () => {
+    const r = punnettSquare('XAXa', 'XAY', {
+      dominance: 'complete',
+      dominantPhenotype: 'Dominant',
+      recessivePhenotype: 'Recessive',
+    });
+    assert.equal(r.phenotypeCounts['Dominant'], 3);
+    assert.equal(r.phenotypeCounts['Recessive'], 1);
   });
 });
 

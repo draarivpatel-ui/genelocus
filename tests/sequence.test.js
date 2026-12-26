@@ -448,17 +448,23 @@ describe('Translation', () => {
     assert.deepEqual(labels, ['+1', '+2', '+3', '-1', '-2', '-3']);
   });
 
-  test('translateSixFrames forward frame +1 matches translate', () => {
+  test('translateSixFrames forward frame +1 matches full-frame translate', () => {
     const seq = 'ATGAAATAGCCG';
     const frames = translateSixFrames(seq);
-    assert.equal(frames[0].protein, translate(seq, 0));
+    assert.equal(frames[0].protein, translate(seq, 0, false));
+    assert.equal(frames[0].protein, 'MK*P');
   });
 
-  test('translateSixFrames reverse frames use reverse complement', () => {
+  test('translate with stopAtFirstStop=false translates across stops', () => {
+    assert.equal(translate('ATGAAATAGCCG', 0, true), 'MK*');
+    assert.equal(translate('ATGAAATAGCCG', 0, false), 'MK*P');
+  });
+
+  test('translateSixFrames reverse frames use reverse complement across stops', () => {
     const seq = 'ATGAAATAG';
     const rc = reverseComplement(seq);
     const frames = translateSixFrames(seq);
-    assert.equal(frames[3].protein, translate(rc, 0));
+    assert.equal(frames[3].protein, translate(rc, 0, false));
   });
 });
 

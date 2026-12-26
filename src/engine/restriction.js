@@ -86,29 +86,35 @@ export const ENZYME_NAMES = Object.keys(ENZYMES);
  * Find all recognition sites for an enzyme in a sequence.
  * Returns array of { position, strand } where position is the 0-based
  * index of the first base of the recognition site on the forward strand.
+ * When circular is true, also finds origin-spanning sites (position < seq.length).
  */
-export function findCutSites(seq, enzymeName) {
+export function findCutSites(seq, enzymeName, circular = false) {
   const enzyme = ENZYMES[enzymeName];
   if (!enzyme) throw new Error(`Unknown enzyme: ${enzymeName}`);
 
   const s = seq.toUpperCase().replace(/U/g, 'T');
+  const len = s.length;
   const site = enzyme.recognition;
   const sites = [];
 
-  let idx = s.indexOf(site);
-  while (idx !== -1) {
+  if (len < site.length) return sites;
+
+  const searchSeq = circular ? s + s.slice(0, site.length - 1) : s;
+
+  let idx = searchSeq.indexOf(site);
+  while (idx !== -1 && idx < len) {
     sites.push({ position: idx, strand: '+' });
-    idx = s.indexOf(site, idx + 1);
+    idx = searchSeq.indexOf(site, idx + 1);
   }
 
   // Also search reverse complement for non-palindromic sites
   // (most Type II enzymes are palindromic, but we check anyway)
   const rcSite = reverseComplementStr(site);
   if (rcSite !== site) {
-    idx = s.indexOf(rcSite);
-    while (idx !== -1) {
+    idx = searchSeq.indexOf(rcSite);
+    while (idx !== -1 && idx < len) {
       sites.push({ position: idx, strand: '-' });
-      idx = s.indexOf(rcSite, idx + 1);
+      idx = searchSeq.indexOf(rcSite, idx + 1);
     }
   }
 
@@ -123,10 +129,15 @@ function reverseComplementStr(s) {
 /**
  * Get the cut position (phosphodiester bond cleavage) on the top strand.
  * Returns the 0-based index between bases where the cut occurs.
+ * For circular DNA, wraps around the origin via modulo sequence length.
  */
-export function getCutPosition(seq, enzymeName, sitePosition) {
+export function getCutPosition(seq, enzymeName, sitePosition, circular = false) {
   const enzyme = ENZYMES[enzymeName];
-  return sitePosition + enzyme.cutTop;
+  const pos = sitePosition + enzyme.cutTop;
+  if (circular && seq.length > 0) {
+    return pos % seq.length;
+  }
+  return pos;
 }
 
 // ---------------------------------------------------------------------------
@@ -159,32 +170,35 @@ export function digestLinear(seq, enzymeNames) {
 
 /**
  * Calculate digest fragments for a circular DNA sequence (plasmid).
+ * Deduplicates cut positions so zero-bp fragments never appear.
  * Returns array of fragment lengths (in bp), sorted descending.
  */
 export function digestCircular(seq, enzymeNames) {
   const s = seq.toUpperCase().replace(/U/g, 'T');
-  const cuts = [];
+  if (s.length === 0) return [];
+  const cutSet = new Set();
 
   for (const enzymeName of enzymeNames) {
-    const sites = findCutSites(s, enzymeName);
+    const sites = findCutSites(s, enzymeName, true);
     for (const site of sites) {
-      const cutPos = getCutPosition(s, enzymeName, site.position);
-      cuts.push(cutPos);
+      const cutPos = getCutPosition(s, enzymeName, site.position, true);
+      cutSet.add(cutPos);
     }
   }
 
-  if (cuts.length === 0) {
+  const sorted = Array.from(cutSet).sort((a, b) => a - b);
+
+  if (sorted.length === 0) {
     // No cuts: circular DNA stays as one unit (but runs differently on gel)
     return [s.length];
   }
 
-  if (cuts.length === 1) {
+  if (sorted.length === 1) {
     // Single cut in circular DNA linearizes it
     return [s.length];
   }
 
-  // Multiple cuts: sort and compute fragments (wrap-around)
-  const sorted = cuts.sort((a, b) => a - b);
+  // Multiple distinct cuts: compute fragments (wrap-around)
   const fragments = [];
   for (let i = 0; i < sorted.length - 1; i++) {
     fragments.push(sorted[i + 1] - sorted[i]);
@@ -209,12 +223,12 @@ export function digest(seq, enzymeNames, circular = false) {
   // Find all cut sites for mapping
   const allSites = [];
   for (const enzymeName of enzymeNames) {
-    const sites = findCutSites(s, enzymeName);
+    const sites = findCutSites(s, enzymeName, circular);
     for (const site of sites) {
       allSites.push({
         enzyme: enzymeName,
         position: site.position,
-        cutPosition: getCutPosition(s, enzymeName, site.position),
+        cutPosition: getCutPosition(s, enzymeName, site.position, circular),
         strand: site.strand,
       });
     }
@@ -305,15 +319,20 @@ export function virtualGelMultiLane(lanes, options = {}) {
 export function restrictionMap(seq, enzymeNames, circular = false, mapWidth = 1000) {
   const s = seq.toUpperCase().replace(/U/g, 'T');
   const len = s.length;
+  if (len === 0) {
+    return { length: 0, circular, mapWidth, sites: [] };
+  }
   const scale = mapWidth / len;
 
   const sites = [];
   for (const enzymeName of enzymeNames) {
-    const found = findCutSites(s, enzymeName);
+    const found = findCutSites(s, enzymeName, circular);
     for (const site of found) {
       sites.push({
         enzyme: enzymeName,
         position: site.position,
+        cutPosition: getCutPosition(s, enzymeName, site.position, circular),
+        strand: site.strand,
         mapPosition: Math.round(site.position * scale * 100) / 100,
         recognition: ENZYMES[enzymeName].recognition,
       });

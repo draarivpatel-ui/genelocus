@@ -24,18 +24,18 @@ const GRANTHAM_MATRIX = [
   [195, 180, 139, 154,   0, 154, 170, 159, 174, 198, 198, 202, 196, 205, 169, 112, 149, 215, 194, 192], // C
   [ 91,  43,  46,  61, 154,   0,  29,  87,  24, 109, 113,  53, 101, 116,  76,  68,  42, 130,  99,  96], // Q
   [107,  54,  42,  45, 170,  29,   0,  98,  40, 134, 138,  56, 126, 140,  93,  80,  65, 152, 122, 121], // E
-  [ 60, 125,  80,  94, 159,  87,  98,   0,  98, 135, 138, 110, 127, 153,  42,  56,  59, 184, 147, 109], // G
-  [ 86,  29,  68,  81, 174,  24,  40,  98,   0,  94,  99,  32,  87, 100,  77,  89,  50, 115,  83,  84], // H
-  [ 94,  97, 149, 168, 198, 109, 134, 135,  94,   0,   5, 102,  10,  21,  95, 142,  89,  61,  36,  29], // I
+  [ 60, 125,  80,  94, 159,  87,  98,   0,  98, 135, 138, 127, 127, 153,  42,  56,  59, 184, 147, 109], // G
+  [ 86,  29,  68,  81, 174,  24,  40,  98,   0,  94,  99,  32,  87, 100,  77,  89,  47, 115,  83,  84], // H
+  [ 94,  97, 149, 168, 198, 109, 134, 135,  94,   0,   5, 102,  10,  21,  95, 142,  89,  61,  33,  29], // I
   [ 96, 102, 153, 172, 198, 113, 138, 138,  99,   5,   0, 107,  15,  22,  98, 144,  92,  61,  36,  32], // L
-  [106,  26,  94, 101, 202,  53,  56, 110,  32, 102, 107,   0,  95, 102, 103, 121,  78, 110,  85,  97], // K
-  [ 84,  91, 142, 160, 196, 101, 126, 127,  87,  10,  15,  95,   0,  28,  87, 135,  81,  67,  55,  21], // M
-  [113,  97, 158, 177, 205, 116, 140, 153, 100,  21,  22, 102,  28,   0, 114, 155, 103,  40,  37,  50], // F
+  [106,  26,  94, 101, 202,  53,  56, 127,  32, 102, 107,   0,  95, 102, 103, 121,  78, 110,  85,  97], // K
+  [ 84,  91, 142, 160, 196, 101, 126, 127,  87,  10,  15,  95,   0,  28,  87, 135,  81,  67,  36,  21], // M
+  [113,  97, 158, 177, 205, 116, 140, 153, 100,  21,  22, 102,  28,   0, 114, 155, 103,  40,  22,  50], // F
   [ 27, 103,  91, 108, 169,  76,  93,  42,  77,  95,  98, 103,  87, 114,   0,  74,  38, 147, 110,  68], // P
   [ 99, 110,  46,  65, 112,  68,  80,  56,  89, 142, 144, 121, 135, 155,  74,   0,  58, 177, 144, 124], // S
-  [ 58,  71,  65,  85, 149,  42,  65,  59,  50,  89,  92,  78,  81, 103,  38,  58,   0, 128,  92,  69], // T
+  [ 58,  71,  65,  85, 149,  42,  65,  59,  47,  89,  92,  78,  81, 103,  38,  58,   0, 128,  92,  69], // T
   [148, 101, 174, 181, 215, 130, 152, 184, 115,  61,  61, 110,  67,  40, 147, 177, 128,   0,  37,  88], // W
-  [112,  77, 143, 160, 194,  99, 122, 147,  83,  36,  36,  85,  55,  37, 110, 144,  92,  37,   0,  55], // Y
+  [112,  77, 143, 160, 194,  99, 122, 147,  83,  33,  36,  85,  36,  22, 110, 144,  92,  37,   0,  55], // Y
   [ 64,  96, 133, 152, 192,  96, 121, 109,  84,  29,  32,  97,  21,  50,  68, 124,  69,  88,  55,   0], // V
 ];
 
@@ -89,6 +89,23 @@ export function classifySNV(refCodon, altCodon, position = 0) {
 
   const refName = AMINO_ACID_NAMES[refAA] || refAA;
   const altName = AMINO_ACID_NAMES[altAA] || altAA;
+  const codonNumber = Math.floor(position / 3) + 1;
+
+  // Compute 1-based nucleotide mismatch details (e.g., c.20A>T)
+  const diffs = [];
+  for (let k = 0; k < 3; k++) {
+    if (ref[k] !== alt[k]) {
+      diffs.push({
+        cdsPosition: position + k + 1,
+        refBase: ref[k],
+        altBase: alt[k],
+      });
+    }
+  }
+  const cdsPosition = diffs.length > 0 ? diffs[0].cdsPosition : position + 1;
+  const hgvsC = diffs.length > 0
+    ? diffs.map((d) => `c.${d.cdsPosition}${d.refBase}>${d.altBase}`).join(', ')
+    : null;
 
   // Synonymous (silent)
   if (refAA === altAA) {
@@ -102,6 +119,9 @@ export function classifySNV(refCodon, altCodon, position = 0) {
       refName,
       altName,
       position,
+      cdsPosition,
+      codonNumber,
+      hgvsC,
       grantham: 0,
       severity: 'none',
       explanation: `This DNA change does not alter the protein. The codon ${ref} and ${alt} both code for ${refName} (${refAA}). The protein is completely unchanged. This is called a "silent" or "synonymous" mutation because the amino acid sequence stays the same.`,
@@ -120,6 +140,9 @@ export function classifySNV(refCodon, altCodon, position = 0) {
       refName,
       altName: 'Stop',
       position,
+      cdsPosition,
+      codonNumber,
+      hgvsC,
       grantham: null,
       severity: 'severe',
       explanation: `This change creates a premature stop signal. The codon ${ref} normally codes for ${refName} (${refAA}), but the mutated codon ${alt} is a STOP codon. Protein synthesis halts early, producing a truncated (shortened) protein that usually cannot function properly. This is called a "nonsense" mutation.`,
@@ -138,6 +161,9 @@ export function classifySNV(refCodon, altCodon, position = 0) {
       refName: 'Stop',
       altName,
       position,
+      cdsPosition,
+      codonNumber,
+      hgvsC,
       grantham: null,
       severity: 'severe',
       explanation: `This change destroys a stop signal. The codon ${ref} was supposed to stop protein synthesis, but the mutated codon ${alt} codes for ${altName} (${altAA}) instead. The ribosome reads through the normal stop point, producing an abnormally long protein that may not fold or function correctly. This is called a "stop-loss" mutation.`,
@@ -149,6 +175,29 @@ export function classifySNV(refCodon, altCodon, position = 0) {
   const category = granthamCategory(grantham);
   const isConservative = grantham !== null && grantham <= 100;
 
+  const tierText = {
+    conservative: {
+      label: 'conservative',
+      effect: 'very similar chemical properties, so the protein often retains most of its normal function',
+    },
+    moderately_conservative: {
+      label: 'moderately conservative',
+      effect: 'somewhat similar chemical properties, so the protein may retain partial function',
+    },
+    moderately_radical: {
+      label: 'moderately radical',
+      effect: 'substantially different chemical properties, which can significantly alter protein folding or function',
+    },
+    radical: {
+      label: 'radical',
+      effect: 'very different chemical properties, which will likely disrupt normal protein function',
+    },
+  };
+  const tier = tierText[category] || {
+    label: category.replace(/_/g, ' '),
+    effect: 'different chemical properties',
+  };
+
   return {
     type: 'missense',
     category: isConservative ? 'conservative' : 'radical',
@@ -159,10 +208,13 @@ export function classifySNV(refCodon, altCodon, position = 0) {
     refName,
     altName,
     position,
+    cdsPosition,
+    codonNumber,
+    hgvsC,
     grantham,
     granthamCategory: category,
     severity: isConservative ? 'moderate' : 'severe',
-    explanation: `This change alters one amino acid in the protein. The codon ${ref} codes for ${refName} (${refAA}), but the mutated codon ${alt} codes for ${altName} (${altAA}). This is called a "missense" mutation. The Grantham distance of ${grantham} indicates this is a ${isConservative ? 'conservative' : 'radical'} substitution - the new amino acid has ${isConservative ? 'similar' : 'very different'} chemical properties, which means the protein ${isConservative ? 'may still function partially' : 'will likely lose its normal function'}.`,
+    explanation: `This change alters one amino acid in the protein. The codon ${ref} codes for ${refName} (${refAA}), but the mutated codon ${alt} codes for ${altName} (${altAA}). This is called a "missense" mutation. The Grantham distance of ${grantham} indicates this is a ${tier.label} substitution - the new amino acid has ${tier.effect}.`,
   };
 }
 
@@ -225,8 +277,15 @@ export function compareSequences(refSeq, altSeq) {
 
     const isInFrame = lenDiff % 3 === 0;
     const indelPos = prefixLen;
+    const cdsPosition = indelPos + 1;
+    const codonNumber = Math.floor(indelPos / 3) + 1;
     const refIndelLen = ref.length - prefixLen - suffixLen;
     const altIndelLen = alt.length - prefixLen - suffixLen;
+    const hgvsC = lenDiff < 0
+      ? (Math.abs(lenDiff) === 1
+        ? `c.${cdsPosition}del${ref[indelPos] || ''}`
+        : `c.${cdsPosition}_${cdsPosition + Math.abs(lenDiff) - 1}del`)
+      : `c.${indelPos}_${indelPos + 1}ins${alt.slice(indelPos, indelPos + lenDiff)}`;
 
     if (isInFrame) {
       const aaChanged = Math.abs(lenDiff) / 3;
@@ -234,6 +293,9 @@ export function compareSequences(refSeq, altSeq) {
         type: 'inframe_indel',
         category: lenDiff > 0 ? 'insertion' : 'deletion',
         position: indelPos,
+        cdsPosition,
+        codonNumber,
+        hgvsC,
         refLength: refIndelLen,
         altLength: altIndelLen,
         lengthChange: lenDiff,
@@ -246,6 +308,9 @@ export function compareSequences(refSeq, altSeq) {
         type: 'frameshift',
         category: lenDiff > 0 ? 'insertion' : 'deletion',
         position: indelPos,
+        cdsPosition,
+        codonNumber,
+        hgvsC,
         refLength: refIndelLen,
         altLength: altIndelLen,
         lengthChange: lenDiff,
@@ -260,9 +325,9 @@ export function compareSequences(refSeq, altSeq) {
   if (variants.length === 0) {
     summary = 'No protein-altering variants detected.';
   } else if (variants.length === 1) {
-    summary = `1 variant detected: ${variants[0].type}.`;
+    summary = `1 variant detected: ${variants[0].type.replace(/_/g, ' ')}.`;
   } else {
-    summary = `${variants.length} variants detected: ${variants.map((v) => v.type).join(', ')}.`;
+    summary = `${variants.length} variants detected: ${variants.map((v) => v.type.replace(/_/g, ' ')).join(', ')}.`;
   }
 
   return {
