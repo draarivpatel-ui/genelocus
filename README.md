@@ -6,6 +6,8 @@ Built for the GenomeX hackathon (https://genomex.devpost.com/).
 
 Live demo: https://aariv.xyz/genelocus/
 
+Repo: https://github.com/draarivpatel-ui/genelocus
+
 ## What It Does
 
 GeneLocus is a fully client-side bioinformatics workbench that runs entirely in the browser with zero external dependencies. No servers, no CDNs, no network requests. All computation happens locally using vanilla ES modules.
@@ -134,7 +136,7 @@ Zero `Math.random()` anywhere in engine or tests. Fully deterministic.
 
 ## AI-Assisted Development Disclosure
 
-This project was built with AI assistance (Mistral Vibe, an AI coding agent) under direct human supervision. All architecture decisions, feature requirements, bioinformatics algorithms, and quality standards were specified by the human developer. The AI agent wrote code under human direction, and all code was reviewed and tested by the human developer. The codebase runs fully offline with zero external dependencies.
+This project was built with AI assistance (AI coding assistants) under direct human supervision. All architecture decisions, feature requirements, bioinformatics algorithms, and quality standards were specified by the human developer. The AI agent wrote code under human direction, and all code was reviewed and tested by the human developer. The codebase runs fully offline with zero external dependencies.
 
 ## License
 

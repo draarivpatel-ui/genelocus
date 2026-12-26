@@ -70,6 +70,7 @@ GeneLocus runs 100% client-side using vanilla JavaScript ES modules. Every compu
 ## How to Run
 
 **Live demo:** https://aariv.xyz/genelocus/
+**Repo:** https://github.com/draarivpatel-ui/genelocus
 
 **Local development:** The app uses ES modules, which require a local HTTP server:
 
@@ -85,7 +86,7 @@ For verification: `npm run check`
 
 ## AI-Assisted Development Disclosure
 
-This project was built with AI assistance (Mistral Vibe, an AI coding agent) under direct human supervision. All architecture decisions, feature requirements, bioinformatics algorithms, and quality standards were specified by the human developer. The AI agent wrote code under human direction. All code was reviewed, tested (523 unit tests, 31 build checks), and verified by the human developer. The codebase runs fully offline with zero external dependencies.
+This project was built with AI assistance (AI coding assistants) under direct human supervision. All architecture decisions, feature requirements, bioinformatics algorithms, and quality standards were specified by the human developer. The AI agent wrote code under human direction. All code was reviewed, tested (523 unit tests, 31 build checks), and verified by the human developer. The codebase runs fully offline with zero external dependencies.
 
 ## What Makes GeneLocus Different
 
