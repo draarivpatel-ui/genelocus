@@ -281,17 +281,39 @@ export function compareSequences(refSeq, altSeq) {
     const codonNumber = Math.floor(indelPos / 3) + 1;
     const refIndelLen = ref.length - prefixLen - suffixLen;
     const altIndelLen = alt.length - prefixLen - suffixLen;
-    const hgvsC = lenDiff < 0
-      ? (Math.abs(lenDiff) === 1
+    const isDelins = refIndelLen > 0 && altIndelLen > 0;
+
+    let hgvsC;
+    if (isDelins) {
+      const refSeg = ref.slice(indelPos, indelPos + refIndelLen);
+      const altSeg = alt.slice(indelPos, indelPos + altIndelLen);
+      if (refIndelLen === 1) {
+        hgvsC = `c.${cdsPosition}delins${altSeg}`;
+      } else {
+        hgvsC = `c.${cdsPosition}_${cdsPosition + refIndelLen - 1}delins${altSeg}`;
+      }
+    } else if (lenDiff < 0) {
+      // Pure deletion
+      hgvsC = Math.abs(lenDiff) === 1
         ? `c.${cdsPosition}del${ref[indelPos] || ''}`
-        : `c.${cdsPosition}_${cdsPosition + Math.abs(lenDiff) - 1}del`)
-      : `c.${indelPos}_${indelPos + 1}ins${alt.slice(indelPos, indelPos + lenDiff)}`;
+        : `c.${cdsPosition}_${cdsPosition + Math.abs(lenDiff) - 1}del`;
+    } else {
+      // Pure insertion: at index 0 use c.-1_1ins (HGVS 3' rule), not c.0_1ins
+      const insSeq = alt.slice(indelPos, indelPos + lenDiff);
+      if (indelPos === 0) {
+        hgvsC = `c.-1_1ins${insSeq}`;
+      } else {
+        hgvsC = `c.${indelPos}_${indelPos + 1}ins${insSeq}`;
+      }
+    }
+
+    const indelLabel = isDelins ? 'delins' : (lenDiff > 0 ? 'insertion' : 'deletion');
 
     if (isInFrame) {
       const aaChanged = Math.abs(lenDiff) / 3;
       variants.push({
         type: 'inframe_indel',
-        category: lenDiff > 0 ? 'insertion' : 'deletion',
+        category: indelLabel,
         position: indelPos,
         cdsPosition,
         codonNumber,
@@ -301,12 +323,12 @@ export function compareSequences(refSeq, altSeq) {
         lengthChange: lenDiff,
         aminoAcidsAffected: aaChanged,
         severity: aaChanged <= 2 ? 'moderate' : 'severe',
-        explanation: `This is an in-frame ${lenDiff > 0 ? 'insertion' : 'deletion'} of ${Math.abs(lenDiff)} nucleotides (${aaChanged} amino acid${aaChanged !== 1 ? 's' : ''}). Because the change is a multiple of 3, the reading frame is preserved. The protein will have ${lenDiff > 0 ? 'extra' : 'missing'} amino acid${aaChanged !== 1 ? 's' : ''} but the rest of the protein is unaffected. This may or may not disrupt protein function depending on where it occurs.`,
+        explanation: `This is an in-frame ${indelLabel} of ${Math.abs(lenDiff)} nucleotides (${aaChanged} amino acid${aaChanged !== 1 ? 's' : ''}). Because the change is a multiple of 3, the reading frame is preserved. The protein will have ${lenDiff > 0 ? 'extra' : 'missing'} amino acid${aaChanged !== 1 ? 's' : ''} but the rest of the protein is unaffected. This may or may not disrupt protein function depending on where it occurs.`,
       });
     } else {
       variants.push({
         type: 'frameshift',
-        category: lenDiff > 0 ? 'insertion' : 'deletion',
+        category: indelLabel,
         position: indelPos,
         cdsPosition,
         codonNumber,
@@ -315,7 +337,7 @@ export function compareSequences(refSeq, altSeq) {
         altLength: altIndelLen,
         lengthChange: lenDiff,
         severity: 'severe',
-        explanation: `This is a frameshift ${lenDiff > 0 ? 'insertion' : 'deletion'} of ${Math.abs(lenDiff)} nucleotide${Math.abs(lenDiff) !== 1 ? 's' : ''}. Because ${Math.abs(lenDiff)} is not a multiple of 3, the reading frame shifts for every codon after this point. All downstream amino acids are changed, and a premature stop codon is usually encountered. The resulting protein is almost always non-functional. This is one of the most damaging types of mutation.`,
+        explanation: `This is a frameshift ${indelLabel} of ${Math.abs(lenDiff)} nucleotide${Math.abs(lenDiff) !== 1 ? 's' : ''}. Because ${Math.abs(lenDiff)} is not a multiple of 3, the reading frame shifts for every codon after this point. All downstream amino acids are changed, and a premature stop codon is usually encountered. The resulting protein is almost always non-functional. This is one of the most damaging types of mutation.`,
       });
     }
   }

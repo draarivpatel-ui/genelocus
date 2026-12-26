@@ -416,6 +416,28 @@ describe('Sequence comparison', () => {
     const v = r.variants[0];
     assert.ok(v.explanation.toLowerCase().includes('amino acid'));
   });
+
+  // P1-8 regression: HGVS insertion at index 0 uses c.-1_1ins, not c.0_1ins
+  test('insertion at index 0 produces c.-1_1ins HGVS notation', () => {
+    const ref = 'AAACCCGGG';
+    const alt = 'TTTAAACCCGGG'; // 3-bp insertion at the very start
+    const r = compareSequences(ref, alt);
+    assert.ok(r.hasVariant);
+    const v = r.variants[0];
+    assert.ok(v.hgvsC.startsWith('c.-1_1ins'), `expected c.-1_1ins..., got ${v.hgvsC}`);
+    assert.ok(!v.hgvsC.includes('c.0_'), 'should not produce invalid c.0_ notation');
+  });
+
+  test('delins (ref and alt both have bases in variable region) labeled as delins', () => {
+    // ref: AAACCC, alt: AATTTCCC -> prefix=2 (AA), suffix=3 (CCC), refIndelLen=1 (C), altIndelLen=3 (TTT)
+    const ref = 'AAACCC';
+    const alt = 'AATTTCCC';
+    const r = compareSequences(ref, alt);
+    assert.ok(r.hasVariant);
+    const v = r.variants[0];
+    assert.ok(v.hgvsC.includes('delins'), `expected delins in HGVS, got ${v.hgvsC}`);
+    assert.equal(v.category, 'delins');
+  });
 });
 
 // ---------------------------------------------------------------------------

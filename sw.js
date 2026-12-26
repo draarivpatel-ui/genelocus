@@ -4,7 +4,7 @@
  * Zero external dependencies or network calls.
  */
 
-const CACHE_NAME = 'genelocus-v2';
+const CACHE_NAME = 'genelocus-v3';
 
 const ASSETS = [
   './',

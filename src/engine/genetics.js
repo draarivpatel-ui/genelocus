@@ -266,12 +266,33 @@ export function punnettSquare(parent1, parent2, options = {}) {
     throw new Error(`Cannot cross X-linked genotype with autosomal genotype ("${p1}" x "${p2}").`);
   }
 
+  if (p1IsX) {
+    // Reject same-sex X-linked crosses: male x male produces non-viable YY
+    // zygotes; female x female is not a valid Mendelian cross for this tool.
+    const p1Male = p1.endsWith('Y');
+    const p2Male = p2.endsWith('Y');
+    if (p1Male && p2Male) {
+      throw new Error(`Cannot cross two males ("${p1}" x "${p2}"): Y-bearing sperm from both parents would produce non-viable YY zygotes. Use a female (XX) x male (XY) cross.`);
+    }
+    if (!p1Male && !p2Male) {
+      throw new Error(`Cannot cross two females ("${p1}" x "${p2}"): both parents contribute only X chromosomes. Use a female (XX) x male (XY) cross.`);
+    }
+  } else {
+    if (p1.length !== p2.length) {
+      throw new Error(`Parent genotypes must have matching locus counts ("${p1}" has ${p1.length / 2}, "${p2}" has ${p2.length / 2}).`);
+    }
+    // Validate that each locus uses the same gene letter in both parents.
+    for (let i = 0; i < p1.length; i += 2) {
+      const letter1 = p1[i].toUpperCase();
+      const letter2 = p2[i].toUpperCase();
+      if (letter1 !== letter2) {
+        throw new Error(`Mismatched gene letters at locus ${i / 2 + 1}: "${p1}" uses "${p1[i]}" but "${p2}" uses "${p2[i]}". Both parents must carry alleles of the same gene (e.g. Aa x Aa, not Aa x Bb).`);
+      }
+    }
+  }
+
   const gametes1 = getGametes(p1);
   const gametes2 = getGametes(p2);
-
-  if (!p1IsX && p1.length !== p2.length) {
-    throw new Error(`Parent genotypes must have matching locus counts ("${p1}" has ${p1.length / 2}, "${p2}" has ${p2.length / 2}).`);
-  }
 
   const cells = [];
   const phenotypeCounts = {};
@@ -383,9 +404,9 @@ export function estimateAlleleFrequencies(homoDom, hetero, homoRec) {
     estimatedP: Math.round(p * 100000) / 100000,
     estimatedQ: Math.round(q * 100000) / 100000,
     expected: {
-      homoDom: hwe.p2 * total,
-      hetero: hwe.twoPQ * total,
-      homoRec: hwe.q2 * total,
+      homoDom: p * p * total,
+      hetero: 2 * p * q * total,
+      homoRec: q * q * total,
     },
     hwe,
   };
@@ -515,11 +536,14 @@ export function chiSquareTest(observed, expected) {
   // For HWE: 3 genotypes - 1 - 1 (p estimated from data) = 1
   const df = observed.length - 2;
   const pValue = chiSquarePValue(chiSq, df);
+  const roundedP = Math.round(pValue * 10000) / 10000;
+  const pValueDisplay = roundedP === 0 && pValue > 0 ? '< 0.0001' : String(roundedP);
 
   return {
     chiSquare: Math.round(chiSq * 10000) / 10000,
     degreesOfFreedom: df,
-    pValue: Math.round(pValue * 10000) / 10000,
+    pValue: roundedP,
+    pValueDisplay,
     contributions,
     significant: pValue < 0.05,
     conclusion: pValue < 0.05

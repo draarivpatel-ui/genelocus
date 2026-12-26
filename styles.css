@@ -89,6 +89,8 @@ body {
 .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .btn-accent { background: var(--purple); border-color: var(--purple); color: #fff; font-weight: 600; }
 .btn-accent:hover { opacity: 0.85; }
+[data-theme="dark"] .btn-accent { background: #7c3aed; border-color: #7c3aed; color: #ffffff; }
+[data-theme="dark"] .btn-accent:hover { background: #6d31d9; border-color: #6d31d9; opacity: 1; }
 .btn-icon { padding: 7px 10px; display: flex; align-items: center; }
 .btn-row { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
 
@@ -457,7 +459,7 @@ tr:hover td { background: var(--bg-hover); }
   text-align: center;
   min-width: 80px;
 }
-.punnett-table th { background: var(--accent-dim); color: var(--accent); font-family: var(--font-mono); }
+.punnett-table th { background: var(--accent-dim); color: var(--text-primary); font-family: var(--font-mono); }
 .punnett-table td { background: var(--bg-tertiary); font-family: var(--font-mono); }
 .punnett-table td .pheno { display: block; font-size: 0.72rem; color: var(--text-secondary); font-family: var(--font-sans); margin-top: 4px; }
 

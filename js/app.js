@@ -143,6 +143,7 @@ function initSequenceTab() {
       if (preset) {
         $('seq-input').value = preset.sequence;
         select.value = '';
+        analyzeSequence();
       }
     }
   });
@@ -221,6 +222,9 @@ function analyzeSequence() {
 
   // Codon usage
   renderCodonUsage(seq);
+
+  // Recompute ORFs immediately so exports never leak stale results
+  findOrfsAndRender();
 }
 
 function renderTransformations(seq) {
@@ -253,7 +257,7 @@ function renderStats(summary) {
     { label: 'Length', value: summary.length + ' bp' },
     { label: 'GC Content', value: summary.gcPercent + '%' },
     { label: 'AT Content', value: summary.atPercent + '%' },
-    { label: 'Tm', value: summary.tm + ' C' },
+    { label: 'Tm', value: summary.tm === null ? 'N/A' : summary.tm + ' C' },
     { label: 'A', value: summary.counts.A },
     { label: 'T', value: summary.counts.T },
     { label: 'G', value: summary.counts.G },
@@ -551,7 +555,7 @@ function renderCodonUsage(seq) {
   const exportBtn = el('button', 'btn', 'Export Codon Usage (CSV)');
   exportBtn.id = 'export-codon-csv';
   exportBtn.addEventListener('click', () => {
-    downloadFile(exportCodonUsageCSV(usage), 'codon-usage.csv', 'text/csv');
+    downloadFile(exportCodonUsageCSV(usage, rscu), 'codon-usage.csv', 'text/csv');
   });
   btnRow.appendChild(exportBtn);
   container.appendChild(btnRow);
@@ -1018,6 +1022,7 @@ function initVariantsTab() {
           $('variant-alt-input').value = '';
         }
         select.value = '';
+        runVariantComparison();
       }
     }
   });
@@ -1157,6 +1162,16 @@ function initGeneticsTab() {
       runPunnett();
     });
   });
+
+  // 1-click HWE preset chips
+  document.querySelectorAll('#hwe-presets .chip-btn').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      $('hwe-homodom').value = chip.dataset.hd;
+      $('hwe-hetero').value = chip.dataset.he;
+      $('hwe-homorec').value = chip.dataset.hr;
+      runHWE();
+    });
+  });
 }
 
 function runPunnett() {
@@ -1282,6 +1297,11 @@ function runHWE() {
   const hetero = parseInt($('hwe-hetero').value, 10) || 0;
   const homoRec = parseInt($('hwe-homorec').value, 10) || 0;
 
+  if (homoDom < 0 || hetero < 0 || homoRec < 0) {
+    showToast('Genotype counts cannot be negative.', 'error');
+    return;
+  }
+
   if (homoDom + hetero + homoRec === 0) {
     showToast('Please enter observed genotype counts.', 'error');
     return;
@@ -1342,7 +1362,7 @@ function renderHWE(result) {
   const chiDiv = el('div', `chi-result ${result.chiSquare.significant ? 'significant' : 'not-significant'}`);
   chiDiv.innerHTML = `
     <p><strong>Chi-square test for Hardy-Weinberg Equilibrium</strong></p>
-    <p>chi^2 = <strong>${result.chiSquare.chiSquare}</strong>, df = <strong>${result.chiSquare.degreesOfFreedom}</strong>, p-value = <strong>${result.chiSquare.pValue}</strong></p>
+    <p>chi^2 = <strong>${result.chiSquare.chiSquare}</strong>, df = <strong>${result.chiSquare.degreesOfFreedom}</strong>, p-value = <strong>${result.chiSquare.pValueDisplay || result.chiSquare.pValue}</strong></p>
     <p>${escapeHtml(result.chiSquare.conclusion)}</p>
   `;
   container.appendChild(chiDiv);

@@ -16,7 +16,7 @@ Offline-first DNA Sequence, ORF, Restriction-Map & Genetic Variant Effect Workbe
 
 ## Elevator Pitch
 
-GeneLocus is a fully client-side bioinformatics workbench that runs entirely in the browser with zero external dependencies. It combines DNA sequence analysis, ORF finding, restriction digest simulation, variant effect prediction, and Mendelian genetics into a single offline-first web application with cache-first offline reload (`sw.js`). No servers, no CDNs, no network requests. All 485 unit tests and 31 build checks pass deterministically.
+GeneLocus is a fully client-side bioinformatics workbench that runs entirely in the browser with zero external dependencies. It combines DNA sequence analysis, ORF finding, restriction digest simulation, variant effect prediction, and Mendelian genetics into a single offline-first web application with cache-first offline reload (`sw.js`). No servers, no CDNs, no network requests. All 517 unit tests and 31 build checks pass deterministically.
 
 ## The Problem
 
@@ -47,14 +47,14 @@ GeneLocus runs 100% client-side using vanilla JavaScript ES modules. Every compu
 - Cache-first service worker (`sw.js`) for true offline reload
 - Zero external runtime dependencies
 - Zero CDNs, zero external fonts, zero network requests
-- Node.js built-in test runner for 485 deterministic unit tests and 31 build checks
+- Node.js built-in test runner for 517 deterministic unit tests and 31 build checks
 - Light and dark theme support with mobile responsiveness
 
 ## Verification
 
 | Metric | Value |
 |--------|-------|
-| Unit tests | 485 passing, 0 failing |
+| Unit tests | 517 passing, 0 failing |
 | Build checks | 31 passing, 0 failing |
 | Test framework | node --test (Node.js built-in) |
 | External runtime URLs | 0 |
@@ -85,7 +85,7 @@ For verification: `npm run check`
 
 ## AI-Assisted Development Disclosure
 
-This project was built with AI assistance (Mistral Vibe, an AI coding agent) under direct human supervision. All architecture decisions, feature requirements, bioinformatics algorithms, and quality standards were specified by the human developer. The AI agent wrote code under human direction. All code was reviewed, tested (485 unit tests, 31 build checks), and verified by the human developer. The codebase runs fully offline with zero external dependencies.
+This project was built with AI assistance (Mistral Vibe, an AI coding agent) under direct human supervision. All architecture decisions, feature requirements, bioinformatics algorithms, and quality standards were specified by the human developer. The AI agent wrote code under human direction. All code was reviewed, tested (517 unit tests, 31 build checks), and verified by the human developer. The codebase runs fully offline with zero external dependencies.
 
 ## What Makes GeneLocus Different
 
@@ -93,7 +93,7 @@ This project was built with AI assistance (Mistral Vibe, an AI coding agent) und
 - **Educational focus**: Plain-language explanations for variant effects, designed for students and educators
 - **Deterministic**: Zero randomness. Same input always produces same output. Critical for education and reproducibility.
 - **Comprehensive**: Sequence analysis + restriction digest + variant prediction + population genetics in one tool, with all 4 tabs live on load
-- **Tested**: 485 unit tests with exact expected values and 31 automated build checks
+- **Tested**: 517 unit tests with exact expected values and 31 automated build checks
 - **Accurate statistics**: Chi-square p-values computed via the upper regularized incomplete gamma function, not lookup-table interpolation
 
 ## Future Roadmap

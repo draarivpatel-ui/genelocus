@@ -349,6 +349,33 @@ describe('Punnett square', () => {
     assert.equal(r.phenotypeCounts['Dominant'], 3);
     assert.equal(r.phenotypeCounts['Recessive'], 1);
   });
+
+  // P0-5 regression: reject biologically invalid crosses
+  test('two Y-bearing males (XAY x XaY) throws clean error', () => {
+    assert.throws(() => punnettSquare('XAY', 'XaY', opts), /two males|YY|non-viable/i);
+  });
+
+  test('two XX females (XAXa x XAXA) throws clean error', () => {
+    assert.throws(() => punnettSquare('XAXa', 'XAXA', opts), /two females/i);
+  });
+
+  test('mismatched autosomal gene letters (Aa x Bb) throws clean error', () => {
+    assert.throws(() => punnettSquare('Aa', 'Bb', opts), /mismatched gene letters|same gene/i);
+  });
+
+  test('mismatched gene letters at second locus (AaBb x AaCc) throws clean error', () => {
+    assert.throws(() => punnettSquare('AaBb', 'AaCc', opts), /mismatched gene letters|same gene/i);
+  });
+
+  test('matching gene letters across parents (Aa x Aa) still works', () => {
+    const r = punnettSquare('Aa', 'Aa', opts);
+    assert.equal(r.totalCells, 4);
+  });
+
+  test('matching dihybrid gene letters (AaBb x AaBb) still works', () => {
+    const r = punnettSquare('AaBb', 'AaBb', opts);
+    assert.equal(r.totalCells, 16);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -474,6 +501,26 @@ describe('Allele frequency estimation', () => {
   test('zero population throws', () => {
     assert.throws(() => estimateAlleleFrequencies(0, 0, 0));
   });
+
+  // P1-9 regression: expected counts computed from unrounded p, not rounded hwe.p2
+  test('expected counts use unrounded p*p*total (not rounded hwe.p2)', () => {
+    // p = (2*1 + 1) / (2*3) = 3/6 = 0.5 exactly, so this is a simple check
+    const r = estimateAlleleFrequencies(1, 1, 1);
+    // p = 0.5, q = 0.5, total = 3
+    // expected.homoDom = 0.25 * 3 = 0.75
+    assert.ok(Math.abs(r.expected.homoDom - 0.75) < 0.000001);
+    assert.ok(Math.abs(r.expected.hetero - 1.5) < 0.000001);
+    assert.ok(Math.abs(r.expected.homoRec - 0.75) < 0.000001);
+  });
+
+  test('expected counts with non-trivial p use full precision', () => {
+    // 490/420/90: p = 0.7, q = 0.3, total = 1000
+    const r = estimateAlleleFrequencies(490, 420, 90);
+    // p^2 * 1000 = 0.49 * 1000 = 490
+    assert.ok(Math.abs(r.expected.homoDom - 490) < 0.001);
+    assert.ok(Math.abs(r.expected.hetero - 420) < 0.001);
+    assert.ok(Math.abs(r.expected.homoRec - 90) < 0.001);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -551,6 +598,24 @@ describe('Chi-square test', () => {
   test('zero expected handled gracefully', () => {
     const r = chiSquareTest([10, 0, 0], [10, 0, 0]);
     assert.equal(r.chiSquare, 0);
+  });
+
+  // P1-9 regression: extreme small p-values display as '< 0.0001', not literal 0
+  test('pValueDisplay shows < 0.0001 for extreme chi-square', () => {
+    const r = chiSquareTest([1000, 0, 0], [250, 500, 250]);
+    assert.ok(r.pValueDisplay === '< 0.0001' || parseFloat(r.pValueDisplay) < 0.0001);
+  });
+
+  test('pValueDisplay shows numeric string for normal p-values', () => {
+    const r = chiSquareTest([25, 50, 25], [25, 50, 25]);
+    assert.ok(r.pValueDisplay !== '< 0.0001');
+    assert.ok(parseFloat(r.pValueDisplay) > 0.05);
+  });
+
+  test('pValueDisplay field exists on all chi-square results', () => {
+    const r = chiSquareTest([50, 30, 20], [25, 50, 25]);
+    assert.ok('pValueDisplay' in r);
+    assert.equal(typeof r.pValueDisplay, 'string');
   });
 });
 

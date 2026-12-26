@@ -217,6 +217,12 @@ export function meltingTemperature(seq, saltConc = 50) {
   const len = s.length;
   if (len === 0) return 0;
 
+  // Reject sequences with ambiguous or invalid bases: Tm is undefined for
+  // non-ACGT bases because nearest-neighbor parameters do not exist for them.
+  for (const b of s) {
+    if (b !== 'A' && b !== 'C' && b !== 'G' && b !== 'T') return null;
+  }
+
   if (len < 14) {
     // Wallace rule
     let at = 0, gc = 0;
@@ -231,22 +237,27 @@ export function meltingTemperature(seq, saltConc = 50) {
   let dH = 0; // kcal/mol
   let dS = 0; // cal/(mol*K)
 
-  // Initiation terms
+  // Initiation terms: explicit GC check, never fall through on ambiguous bases
   const first = s[0];
   const last = s[len - 1];
-  const initFirst = (first === 'A' || first === 'T') ? INIT_TERMINAL_AT : INIT_TERMINAL_GC;
-  const initLast = (last === 'A' || last === 'T') ? INIT_TERMINAL_AT : INIT_TERMINAL_GC;
+  const firstIsAT = first === 'A' || first === 'T';
+  const firstIsGC = first === 'G' || first === 'C';
+  const lastIsAT = last === 'A' || last === 'T';
+  const lastIsGC = last === 'G' || last === 'C';
+  if (!firstIsAT && !firstIsGC) return null;
+  if (!lastIsAT && !lastIsGC) return null;
+  const initFirst = firstIsAT ? INIT_TERMINAL_AT : INIT_TERMINAL_GC;
+  const initLast = lastIsAT ? INIT_TERMINAL_AT : INIT_TERMINAL_GC;
   dH += initFirst.dH + initLast.dH;
   dS += initFirst.dS + initLast.dS;
 
-  // Nearest-neighbor stacking
+  // Nearest-neighbor stacking: every dinucleotide must have valid parameters
   for (let i = 0; i < len - 1; i++) {
     const dinuc = s.slice(i, i + 2);
     const params = NN_PARAMS[dinuc];
-    if (params) {
-      dH += params.dH;
-      dS += params.dS;
-    }
+    if (!params) return null;
+    dH += params.dH;
+    dS += params.dS;
   }
 
   // Salt correction (SantaLucia 1998)
@@ -464,22 +475,26 @@ export function relativeSynonymousCodonUsage(seq) {
   const usage = codonUsage(seq);
 
   // Precompute: how many synonymous codons does each amino acid have?
+  // Stop codons are excluded: RSCU is defined only for sense codons (Sharp & Li 1987).
   const aaSynonymousCount = {};
   for (const codon of Object.keys(CODON_TABLE)) {
     const aa = CODON_TABLE[codon];
+    if (aa === '*') continue;
     aaSynonymousCount[aa] = (aaSynonymousCount[aa] || 0) + 1;
   }
 
-  // Count total occurrences per amino acid
+  // Count total occurrences per amino acid (sense codons only)
   const aaTotal = {};
   for (const [codon, data] of Object.entries(usage)) {
     const aa = data.aa;
+    if (aa === '*') continue;
     aaTotal[aa] = (aaTotal[aa] || 0) + data.count;
   }
 
   const rscu = {};
   for (const [codon, data] of Object.entries(usage)) {
     const aa = data.aa;
+    if (aa === '*') continue; // stop codons get no RSCU
     const numSynonymous = aaSynonymousCount[aa] || 1;
     const total = aaTotal[aa] || 0;
     const expected = total / numSynonymous;

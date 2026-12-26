@@ -397,6 +397,29 @@ describe('Melting temperature', () => {
     const seq = 'ATGCGTACGTAGCTAGCTAGC';
     assert.equal(meltingTemperature(seq), meltingTemperature(seq));
   });
+
+  // P0-1 regression: ambiguous bases must return null, not below-absolute-zero Tm
+  test('Tm of all-ambiguous sequence (NNNN) returns null', () => {
+    assert.equal(meltingTemperature('NNNN'), null);
+  });
+
+  test('Tm of sequence with ambiguous bases (Wallace, <14nt) returns null', () => {
+    assert.equal(meltingTemperature('ACGTNNNN'), null);
+  });
+
+  test('Tm of sequence with ambiguous bases (NN method, >=14nt) returns null', () => {
+    assert.equal(meltingTemperature('ATGCATGCATGCATNN'), null);
+  });
+
+  test('Tm of sequence with invalid base (X) returns null', () => {
+    assert.equal(meltingTemperature('ATGCATGCATGCATX'), null);
+  });
+
+  test('Tm of valid sequence still returns a number', () => {
+    const tm = meltingTemperature('ATGCATGCATGCAT');
+    assert.equal(typeof tm, 'number');
+    assert.ok(tm > -273.15); // above absolute zero
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -685,6 +708,29 @@ describe('Codon usage', () => {
     const seq = 'CTG'.repeat(6);
     const rscu = relativeSynonymousCodonUsage(seq);
     assert.ok(Math.abs(rscu['CTG'] - 6.0) < 0.001);
+  });
+
+  // P0-2 regression: stop codons are excluded from RSCU (Sharp & Li 1987)
+  test('RSCU excludes stop codon TAG', () => {
+    const rscu = relativeSynonymousCodonUsage('ATGAAATAG');
+    assert.ok(!('TAG' in rscu), 'TAG should not have an RSCU value');
+  });
+
+  test('RSCU excludes stop codon TAA', () => {
+    const rscu = relativeSynonymousCodonUsage('ATGAAATAA');
+    assert.ok(!('TAA' in rscu), 'TAA should not have an RSCU value');
+  });
+
+  test('RSCU excludes stop codon TGA', () => {
+    const rscu = relativeSynonymousCodonUsage('ATGAAATGA');
+    assert.ok(!('TGA' in rscu), 'TGA should not have an RSCU value');
+  });
+
+  test('RSCU still includes sense codons when stops present', () => {
+    const rscu = relativeSynonymousCodonUsage('ATGAAATAG');
+    assert.ok('ATG' in rscu);
+    assert.ok('AAA' in rscu);
+    assert.equal(rscu['ATG'], 1.0); // M has 1 codon
   });
 });
 

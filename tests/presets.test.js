@@ -12,7 +12,7 @@ import {
   exportVariantsCSV, exportHWECSV,
   exportJSON, generateLabReport,
 } from '../src/engine/export.js';
-import { codonUsage, findORFs, sequenceSummary, translate } from '../src/engine/sequence.js';
+import { codonUsage, relativeSynonymousCodonUsage, findORFs, sequenceSummary, translate } from '../src/engine/sequence.js';
 import { digest } from '../src/engine/restriction.js';
 import { compareSequences } from '../src/engine/variants.js';
 import { hardyWeinbergAnalysis } from '../src/engine/genetics.js';
@@ -277,6 +277,33 @@ describe('CSV export', () => {
     assert.equal(lines.length, 4);
   });
 
+  // P1-6 regression: RSCU column included when rscu argument is provided
+  test('exportCodonUsageCSV includes RSCU column when rscu provided', () => {
+    const usage = codonUsage('ATGAAATAG');
+    const rscu = relativeSynonymousCodonUsage('ATGAAATAG');
+    const csv = exportCodonUsageCSV(usage, rscu);
+    const lines = csv.trim().split('\n');
+    assert.ok(lines[0].includes('RSCU'), 'header should include RSCU');
+  });
+
+  test('exportCodonUsageCSV outputs - for stop codons in RSCU column', () => {
+    const usage = codonUsage('ATGAAATAG');
+    const rscu = relativeSynonymousCodonUsage('ATGAAATAG');
+    const csv = exportCodonUsageCSV(usage, rscu);
+    const lines = csv.trim().split('\n');
+    // Find the TAG row (stop codon)
+    const tagRow = lines.find((l) => l.startsWith('TAG,'));
+    assert.ok(tagRow, 'TAG row should exist');
+    assert.ok(tagRow.endsWith(',-'), 'stop codon RSCU should be -');
+  });
+
+  test('exportCodonUsageCSV without rscu argument omits RSCU column', () => {
+    const usage = codonUsage('ATGAAATAG');
+    const csv = exportCodonUsageCSV(usage);
+    const lines = csv.trim().split('\n');
+    assert.ok(!lines[0].includes('RSCU'), 'header should not include RSCU when not provided');
+  });
+
   test('exportORFCSV has header row', () => {
     const orfs = findORFs('ATG' + 'AAA'.repeat(30) + 'TAA', 10);
     const csv = exportORFCSV(orfs);
@@ -299,6 +326,34 @@ describe('CSV export', () => {
     const csv = exportVariantsCSV(r);
     const lines = csv.trim().split('\n');
     assert.ok(lines[0].includes('Type'));
+  });
+
+  // P1-7 regression: variant CSV includes HGVS and CDS Position columns, 4-tier category
+  test('exportVariantsCSV includes HGVS and CDS Position columns', () => {
+    const r = compareSequences('ATGGAGTAG', 'ATGGTGTAG');
+    const csv = exportVariantsCSV(r);
+    const lines = csv.trim().split('\n');
+    assert.ok(lines[0].includes('HGVS'), 'header should include HGVS');
+    assert.ok(lines[0].includes('CDS Position'), 'header should include CDS Position');
+  });
+
+  test('exportVariantsCSV uses 4-tier granthamCategory for missense', () => {
+    // Sickle cell: Glu->Val, Grantham 121 -> moderately_radical
+    const ref = 'ATGGTGCATCTGACTCCTGAGGAGAAG';
+    const alt = 'ATGGTGCATCTGACTCCTGTGGAGAAG';
+    const r = compareSequences(ref, alt);
+    const csv = exportVariantsCSV(r);
+    const lines = csv.trim().split('\n');
+    const dataRow = lines[1];
+    assert.ok(dataRow.includes('moderately_radical'), `expected moderately_radical, got: ${dataRow}`);
+  });
+
+  test('exportVariantsCSV includes HGVS notation in data rows', () => {
+    const ref = 'ATGGTGCATCTGACTCCTGAGGAGAAG';
+    const alt = 'ATGGTGCATCTGACTCCTGTGGAGAAG';
+    const r = compareSequences(ref, alt);
+    const csv = exportVariantsCSV(r);
+    assert.ok(csv.includes('c.20A>T'), 'CSV should include HGVS c.20A>T');
   });
 
   test('exportHWECSV has HWE data', () => {
@@ -407,6 +462,42 @@ describe('Lab report generation', () => {
   test('includes AI disclosure footer', () => {
     const html = generateLabReport({ title: 'Test' });
     assert.ok(html.includes('GeneLocus'));
+  });
+
+  // P0-1 regression: lab report renders N/A for null Tm
+  test('lab report renders N/A for null Tm (ambiguous bases)', () => {
+    const summary = sequenceSummary('ACGTNNNN');
+    const html = generateLabReport({
+      title: 'Test',
+      sequenceAnalysis: { ...summary, sequence: 'ACGTNNNN' },
+    });
+    assert.ok(html.includes('N/A'), 'lab report should render N/A for null Tm');
+    assert.ok(!html.includes('-299'), 'should not show below-absolute-zero Tm');
+  });
+
+  // P1-10 regression: lab report includes ambiguous bases row
+  test('lab report includes Ambiguous (N/other) row when counts.other > 0', () => {
+    const summary = sequenceSummary('ACGTNNNN');
+    const html = generateLabReport({
+      title: 'Test',
+      sequenceAnalysis: { ...summary, sequence: 'ACGTNNNN' },
+    });
+    assert.ok(html.includes('Ambiguous'), 'lab report should include Ambiguous row');
+  });
+
+  test('lab report omits Ambiguous row when counts.other === 0', () => {
+    const summary = sequenceSummary('ATGCGTACGT');
+    const html = generateLabReport({
+      title: 'Test',
+      sequenceAnalysis: { ...summary, sequence: 'ATGCGTACGT' },
+    });
+    assert.ok(!html.includes('Ambiguous (N/other)'), 'should not include Ambiguous row for clean sequence');
+  });
+
+  // P1-10 regression: lab report footer includes concise AI disclosure
+  test('lab report footer includes AI disclosure line', () => {
+    const html = generateLabReport({ title: 'Test' });
+    assert.ok(html.includes('AI-assisted development'), 'footer should mention AI-assisted development');
   });
 
   test('includes print styles', () => {
